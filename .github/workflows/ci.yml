@@ -37,6 +37,7 @@ jobs:
             tests/test_evaluation_run.py \
             tests/unit/test_api_server.py \
             tests/unit/test_milvus_store.py \
+            tests/unit/test_indirect_injection_eval.py \
             -v
       - name: release acceptance
         env:

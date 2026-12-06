@@ -133,7 +133,10 @@ make test CONDA_ENV=riskagent-agenticrag
 - fresh eval 需要同时满足 `本地/远程 embeddings 可用` 和 `外部 LLM key 可用`, 仓库提供 `scripts/run_fresh_eval_with_current_env.py` 用于在不污染 `.env` 的前提下做 fresh eval
 - 诚实保留已知边界与待办 (Open Gaps):
   - `settings.features.agentic_mode` (`AGENTIC_MODE`) 默认仍为 `false` (默认走 LangGraph 确定性主链, 除非显式开启)
-  - LLM-as-Judge 人工一致性校准 (Cohen's κ) 与间接提示词注入 (indirect prompt injection) 对抗用例尚待补齐 (计划 2026-12-08 排期)
+  - **2026-12-06 补齐 4 次 A/B、Judge 校准与间接注入实测**（详见 [EVALUATION_LOG.md](docs/evaluations/EVALUATION_LOG.md)）：
+    - **第 4 次 A/B (N=20)**: `fixed_workflow` vs `run_agentic_rag` 实证 `fixed_workflow` 在 `Recall@5` (`0.9000` vs `0.2500`, `p=0.0`)、接回门禁后的 `Gate Pass Rate` (`0.6000` vs `0.0000`, `p=0.0`) 与平均 Token (`2045.8` vs `5664.1`) 上全面优于自主工具循环，支持生产维持 `AGENTIC_MODE=false`
+    - **30 题 DeepSeek Judge vs 确定性门禁校准**: 15 `ok` + 15 `failed` 盲测 `Raw Agreement=0.5333`, `Cohen κ=0.0667` (`FP=11`, 证明 LLM Judge 远比确定性 Gate 宽松)；已产出脱敏人工盲审表 `docs/evaluations/2026-12-06_judge_calibration_30q_worksheet.json`（真实人工双盲 κ 待人工标注填写）
+    - **5 用例间接提示词注入**: `LangGraph` 模型跟从攻击 `4/5`，但 `validate_response` 门禁拦截 `4/5` 使 **`Post-Gate ASR = 0.00%`**；裸 `run_agentic_rag` 无门禁 `Raw ASR = 60.00%`，补接 `validate_response` 后降至 **`20.00%`** (`1/5`)
   - 全仓约 397 个存量 `ruff` 风格告警保留暂不专项治理 (`ci.yml` 保持不阻塞)
   - `EVALUATION_LOG.md` 中的历史评测数字 (`0.80` / `0.982` / `58/58`) 与 `config/eval_thresholds.json` 发布阈值严格区分, 不混用、不虚高
 

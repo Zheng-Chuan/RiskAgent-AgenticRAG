@@ -39,12 +39,15 @@ jobs:
             tests/unit/test_milvus_store.py \
             -v
       - name: release acceptance
-        if: ${{ secrets.LLM_API_KEY != '' }}
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
-          bash scripts/release_acceptance.sh
+          if [ -n "${LLM_API_KEY:-}${OPENAI_API_KEY:-}" ]; then
+            bash scripts/release_acceptance.sh
+          else
+            echo "Skipping release_acceptance.sh: no LLM_API_KEY/OPENAI_API_KEY secret configured"
+          fi
 
   build-push:
     needs: release-gate

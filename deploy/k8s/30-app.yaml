@@ -79,7 +79,7 @@ spec:
       containers:
         - name: api
           image: ghcr.io/zheng-chuan/riskagent-agenticrag:latest
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
               name: http

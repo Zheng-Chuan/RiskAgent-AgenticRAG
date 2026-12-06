@@ -1,0 +1,165 @@
+{
+  "generated_at": "2026-04-29T12:00:00Z",
+  "inputs": {
+    "dataset_path": "tests/data/questions.json",
+    "dataset_version": "questions.json",
+    "retriever_mode": "step4",
+    "reranker_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "prompt_version": "v1",
+    "git_commit": "sample-baseline"
+  },
+  "metrics": {
+    "citations_coverage": 0.84,
+    "faithfulness": 0.82,
+    "answer_relevancy": 0.78,
+    "sentence_support_rate": 0.8,
+    "retrieval_recall_at_1": 0.62,
+    "retrieval_recall_at_5": 0.88,
+    "retrieval_mrr": 0.71,
+    "gate_block_rate": 0.12,
+    "numeric_consistency_score": 0.91,
+    "glossary_consistency_score": 0.96
+  },
+  "answer_eval": {
+    "enabled": true,
+    "ok": true,
+    "metrics": {
+      "citation_coverage": 0.84,
+      "faithfulness": 0.82,
+      "answer_relevancy": 0.78,
+      "sentence_support_rate": 0.8,
+      "unsupported_sentence_rate": 0.2
+    },
+    "thresholds": {
+      "citation_coverage": 0.8,
+      "faithfulness": 0.75,
+      "answer_relevancy": 0.7
+    },
+    "details": {
+      "metric_sources": {
+        "citation_coverage": "citations",
+        "faithfulness": "sentence_support",
+        "answer_relevancy": "heuristic_overlap"
+      },
+      "samples": [
+        {
+          "id": "q01",
+          "supported_sentences": [
+            "FRTB is the Fundamental Review of the Trading Book"
+          ],
+          "unsupported_sentences": [
+            "It was finalized in a fictional year"
+          ]
+        }
+      ]
+    }
+  },
+  "domain_consistency": {
+    "enabled": true,
+    "ok": true,
+    "metrics": {
+      "numeric_consistency_score": 0.91,
+      "glossary_consistency_score": 0.96,
+      "domain_consistency_score": 0.935
+    },
+    "details": {
+      "numeric_failures": [
+        {
+          "id": "q17",
+          "unmatched_values": [
+            0.12
+          ],
+          "matched_numbers": 1,
+          "total_numbers": 2
+        }
+      ],
+      "glossary_violations": [
+        {
+          "id": "q23",
+          "violations": [
+            {
+              "term": "delta",
+              "forbidden_word": "difference between"
+            }
+          ],
+          "checked_terms": 1
+        }
+      ]
+    }
+  },
+  "retrieval_metrics": {
+    "gold_metrics": {
+      "retrieval_recall_at_1": 0.62,
+      "retrieval_recall_at_5": 0.88,
+      "retrieval_mrr": 0.71
+    },
+    "slice_metrics": {
+      "definition": {
+        "retrieval_recall_at_5": 0.93,
+        "retrieval_mrr": 0.79
+      },
+      "compare": {
+        "retrieval_recall_at_5": 0.81,
+        "retrieval_mrr": 0.61
+      }
+    },
+    "citation_diagnostics": {
+      "citations_total": 50,
+      "citations_passed": 42,
+      "citations_coverage": 0.84
+    }
+  },
+  "baseline": {
+    "path": "",
+    "diff": {
+      "comparisons": {
+        "retrieval_recall_at_5": {
+          "current": 0.88,
+          "baseline": 0.86,
+          "delta": 0.02,
+          "baseline_regression": false,
+          "threshold_failure": false,
+          "regression": false,
+          "tolerance": 0.01,
+          "minimum": 0.0
+        }
+      },
+      "summary": {
+        "baseline_regression_metrics": [],
+        "threshold_failure_metrics": []
+      }
+    }
+  },
+  "threshold_gate": {
+    "verdict": "pass",
+    "failures": [],
+    "regressions": [],
+    "warnings": [],
+    "checked_metrics": [
+      "retrieval_recall_at_5"
+    ],
+    "fail_on_regression": true
+  },
+  "gate_metrics": {
+    "metrics": {
+      "gate_block_rate": 0.12,
+      "gate_block_benefit_rate": 0.08,
+      "gate_false_kill_rate": 0.02,
+      "gate_miss_rate": 0.01
+    },
+    "distributions": {
+      "failure_reason_distribution": {
+        "ok": 44,
+        "evidence_missing": 4,
+        "numeric_stated_without_evidence": 2
+      },
+      "labeled_counts": {
+        "labeled_total": 20,
+        "true_positive": 4,
+        "false_positive": 1,
+        "false_negative": 1
+      }
+    }
+  },
+  "samples": []
+}

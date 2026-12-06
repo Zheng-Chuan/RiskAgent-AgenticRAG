@@ -75,7 +75,7 @@ class ContractMilestone3AcceptanceTest(unittest.TestCase):
         self.assertTrue(out["debug"]["llm_appeal_enabled"])
 
     def test_committed_report_and_threshold_files_exist(self) -> None:
-        root = Path("/Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG")
+        root = Path(__file__).resolve().parents[1]
         self.assertTrue((root / "config" / "eval_thresholds.json").exists())
         self.assertTrue((root / ".artifacts" / "reports" / "rag_eval_baseline_sample.json").exists())
         self.assertTrue((root / ".artifacts" / "reports" / "rag_eval_baseline_sample.md").exists())

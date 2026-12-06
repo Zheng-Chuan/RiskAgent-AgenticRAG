@@ -17,6 +17,8 @@
 - 评测侧已经具备 `qrels` `citation precision` `answer eval` `domain consistency` `threshold gate`
 - 索引侧支持 PDF 表格感知解析 (pdfplumber, `chunk_type=table` 独立 chunk) 和 Contextual Retrieval brief 生成 (默认关闭, RFC-003/RFC-006)
 - 评测报告关键指标带 bootstrap 95% CI, threshold gate 支持按置信区间保守判定 (RFC-006 A2)
+- API 服务与交互式前端 (`src/riskagent_agenticrag/api/server.py`, `src/riskagent_agenticrag/api/static/`): 浅色主题合规证据链 SPA (`/` 与 `/static/`), 支持 `/v1/ask`、`/v1/chat`、`/v1/llm/usage` (`X-API-Key` 鉴权), 代理头感知限流 (`X-Forwarded-For` / `X-Real-IP`), `debug.{latency_ms, token_usage, gates}` 透出, 以及 `/readyz` 复用活跃 `MilvusClient` 避免 Milvus Lite 锁冲突
+- 生产容器化部署已迁移至 `k3s` `risk-rag` 命名空间 (`deploy/k8s/`, 内嵌 `milvus-lite>=3.2.0,<4.0.0`, `RISKAGENT_USE_DOCKER_MILVUS=false`) 与 Traefik `/rag/` 反向代理
 
 ## 当前口径
 
@@ -101,15 +103,15 @@ make test CONDA_ENV=riskagent-agenticrag
 - 句级证据分析: `supported_sentences` `unsupported_sentences`
 - 金融专项指标: `numeric_consistency_score` `glossary_consistency_score`
 - 关键指标带 bootstrap 95% CI (`confidence_intervals` 节, 1000 次重采样)
-- 阈值配置: [eval_thresholds.json](file:///Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG/config/eval_thresholds.json)
+- 阈值配置: [config/eval_thresholds.json](config/eval_thresholds.json)
 
 ## 报告引用
 
-- 历史样例报告 (用于验证报告结构和 threshold gate 流程, 带旧字段 `retriever_mode=step4`, 不代表当前主链): [rag_eval_baseline_sample.md](file:///Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG/.artifacts/reports/rag_eval_baseline_sample.md)
+- 历史样例报告 (用于验证报告结构和 threshold gate 流程, 带旧字段 `retriever_mode=step4`, 不代表当前主链, 已入库跟踪): [.artifacts/reports/rag_eval_baseline_sample.md](.artifacts/reports/rag_eval_baseline_sample.md)
 - `scripts/release_acceptance.sh` 要求可用 `LLM key` 跑 fresh eval, 无 key 直接报错终止 (2026-08-21 起样例报告回退已移除, 强制 fresh 口径)
 - 历次评测结果 FAIL 根因和修复追踪见 [docs/evaluations/EVALUATION_LOG.md](docs/evaluations/EVALUATION_LOG.md)
-- 当前最新全量报告: `phase5_table_questions` (2026-10-19, 58/58 题目级 PASS, `faithfulness=0.968` `retrieval_recall_at_5=0.776` `context_recall=0.948`, 规则分块 v2 + 表格解析索引; 8 道新表格题全过, 其中 2 题的事实仅存在于表格 chunk): [rag_eval_phase5_table_questions_20261019_092730.md](file:///Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG/.artifacts/reports/rag_eval_phase5_table_questions_20261019_092730.md)
-- 50 题口径历史最佳: `prod_pipeline_v10f_crag_hybrid` (2026-08-25, `passed=50/50` `faithfulness=0.982` `retrieval_recall_at_5=0.80` `citation_coverage=1.000`, gate 阈值/基线全过, CRAG 混合策略生产上线): [rag_eval_prod_pipeline_v10f_crag_hybrid_20260825_031459.md](file:///Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG/.artifacts/reports/rag_eval_prod_pipeline_v10f_crag_hybrid_20260825_031459.md); 两份报告题集不同 (58 vs 50), 指标不可直接对比
+- 当前最新全量报告: `phase5_table_questions` (2026-10-19, 58/58 题目级 PASS, `faithfulness=0.968` `retrieval_recall_at_5=0.776` `context_recall=0.948`, 规则分块 v2 + 表格解析索引; 8 道新表格题全过, 其中 2 题的事实仅存在于表格 chunk; `.artifacts/` 默认 gitignore 本地留存): [.artifacts/reports/rag_eval_phase5_table_questions_20261019_092730.md](.artifacts/reports/rag_eval_phase5_table_questions_20261019_092730.md)
+- 50 题口径历史最佳: `prod_pipeline_v10f_crag_hybrid` (2026-08-25, `passed=50/50` `faithfulness=0.982` `retrieval_recall_at_5=0.80` `citation_coverage=1.000`, gate 阈值/基线全过, CRAG 混合策略生产上线; `.artifacts/` 默认 gitignore 本地留存): [.artifacts/reports/rag_eval_prod_pipeline_v10f_crag_hybrid_20260825_031459.md](.artifacts/reports/rag_eval_prod_pipeline_v10f_crag_hybrid_20260825_031459.md); 两份报告题集不同 (58 vs 50), 指标不可直接对比
 - Phase 5 实验报告 (表格解析全量归因 / Contextual A/B / 长上下文基线) 见 [EVALUATION_LOG](docs/evaluations/EVALUATION_LOG.md) Phase 5 节
 - v10d 全量复评报告 (50/50 首次达成, release acceptance 以此重跑通过): `rag_eval_prod_pipeline_v10d_full_reeval_20260821_141306.json`
 - 2026-07-18 full baseline 关键结果 `passed=38/50` `retrieval_recall_at_5=0.500` gate `fail`, 该瓶颈已在 v10b (2026-08-18, recall@5 0.78 gate 首次全绿) 解决, v10b 3 个 FAIL (TARG 词表缺失) 已在 v10c/v10d 闭环
@@ -118,12 +120,22 @@ make test CONDA_ENV=riskagent-agenticrag
 ## 当前工程现实
 
 - 默认 conda 环境口径是 `agenticrag`
-- `deploy/dev/docker-compose.yml` 定义了本地 `Milvus` 和 `Redis` 两个依赖
-- 仓库里已经存在本地数据卷快照 说明曾经跑过真实中间件和索引流程
-- 当前仓库审计时已经验证 `Milvus` 和 `Redis` 容器可正常启动并处于 healthy 状态
-- GitHub CI 已经收口到当前真实门禁链 `offline regression + release acceptance`
-- fresh eval 需要同时满足 `本地 embeddings 模型可用` 和 `外部 LLM key 可用`
-- 当前仓库内新增了 `scripts/run_fresh_eval_with_current_env.py` 用于在不污染本项目 `.env` 的前提下 临时注入外部 `LLM` 配置做 fresh eval
+- 本地开发 (`deploy/dev/docker-compose.yml`) 仍保留 `Milvus standalone` (`v2.4.12`) + `Redis` (`7-alpine`) 依赖, 而代码与容器默认运行口径已统一为 **Milvus Lite 3.2 内嵌模式** (`milvus-lite>=3.2.0,<4.0.0`, `RISKAGENT_USE_DOCKER_MILVUS=false`)
+- `k3s` 生产部署 (`deploy/k8s/`, 2026-12-06 迁移至 `risk-rag` 命名空间):
+  - 移除独立 `10-milvus.yaml`, 由 `30-app.yaml` initContainer `bootstrap-milvus-index` 拉取已校验的 `milvus-rule-v2-20261019.tar.gz` (SHA256 与 manifest 指纹 `6943df7bb4e01b2eba01a76724589840d2fd5928` 校验后跳过重复下载) 到 `riskagent-data-pvc`, 配合 `20-redis.yaml` 与 `40-ingress.yaml` (Traefik `/rag` 前缀剥离与斜杠重定向)
+  - 受 `volc-ecs` 对 `ghcr.io` CDN 限速 (~17.9 KB/s) 影响, 集群内通过在 ECS 本机使用同源 `Dockerfile` 构建 `linux/amd64` 镜像并导入 `k3s containerd` (`imagePullPolicy: IfNotPresent`, 提交 `e277b4a`), 与 CI 产出的 `ghcr.io/zheng-chuan/riskagent-agenticrag` 同源一致
+- GitHub CI (`.github/workflows/ci.yml`, `6d419bd..e277b4a` 均已验证绿灯):
+  - `release-gate`: 运行 `scripts/run_offline_regression.sh`、4 个单元/契约回归文件 (`test_pdf_and_chunking.py`、`test_evaluation_run.py`、`test_api_server.py`、`test_milvus_store.py`), 配置 `LLM_API_KEY`/`OPENAI_API_KEY` 时运行 `scripts/release_acceptance.sh`
+  - `build-push`: `main` 分支 push 后构建 `linux/amd64` 镜像并推送 `ghcr.io/zheng-chuan/riskagent-agenticrag:sha-<12>` 与 `latest`
+- 线上 `/rag/` 实测记录 (2026-12-06, `volc-ecs` `risk-rag`):
+  - `/rag/` (SPA)、`/rag/static/app.js`、`/rag/healthz`、`/rag/readyz` (`embeddings: ok`, `milvus: ok (collections: 1)`, `redis: ok`) 均返回 HTTP 200; `/v1/ask` 与 `/v1/llm/usage` 未带 `X-API-Key` 返回 401
+  - 实时探针 `"What is FRTB and its main goals?"` (`max_rounds=2`) 返回 HTTP 200, `latency_ms=24627.74`, `token_usage={'prompt_tokens': 1788, 'completion_tokens': 391}`, `citations=5`, `claims=8`, `evidence_set=5`, `gates={'refusal': 'pass', 'evidence': 'fail', 'numeric': 'skipped'}`, `failure_reason={'category': 'evidence_numeric_mismatch', 'claim_id': 'cl_1'}` (`status: failed`) — 实证运行时严格 Evidence Gate 会拦截缺少支撑的数值声明而非放行幻觉
+- fresh eval 需要同时满足 `本地/远程 embeddings 可用` 和 `外部 LLM key 可用`, 仓库提供 `scripts/run_fresh_eval_with_current_env.py` 用于在不污染 `.env` 的前提下做 fresh eval
+- 诚实保留已知边界与待办 (Open Gaps):
+  - `settings.features.agentic_mode` (`AGENTIC_MODE`) 默认仍为 `false` (默认走 LangGraph 确定性主链, 除非显式开启)
+  - LLM-as-Judge 人工一致性校准 (Cohen's κ) 与间接提示词注入 (indirect prompt injection) 对抗用例尚待补齐 (计划 2026-12-08 排期)
+  - 全仓约 397 个存量 `ruff` 风格告警保留暂不专项治理 (`ci.yml` 保持不阻塞)
+  - `EVALUATION_LOG.md` 中的历史评测数字 (`0.80` / `0.982` / `58/58`) 与 `config/eval_thresholds.json` 发布阈值严格区分, 不混用、不虚高
 
 ## 测试覆盖率现状
 
@@ -131,6 +143,6 @@ make test CONDA_ENV=riskagent-agenticrag
 - 覆盖率口径说明: `pyproject.toml` `[tool.coverage.run]` 的 `omit` 排除了 `evaluation/*` 与 `cli/*` (分别由顶层集成测试和场景测试独立覆盖), 度量聚焦 RAG 检索/编排/代理/LLM 治理/可观测性/校验器
 - 2026-08-20 修复了 `Makefile` `PYTEST` 定义的存量 bug: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` 禁用插件后未显式加载 `pytest_cov`, 导致 `--cov` 参数从未被识别 (历史 "33%" 数据源于该 bug, 实际覆盖率远高于此)
 - 历史低覆盖大缺口已补齐: `rag/remote_reranker.py` (0% -> 全覆盖, 新增 11 个测试), `artifacts/storage.py` bundle 分支 (73% -> 92%+)
-- 存量风格告警: 全仓 `ruff check` 当前约 397 个 (2026-08-24 已 `--fix` 自动修复 348 个, 剩余为 TRY003/PLR2004/E402 等需手动处理的风格类告警), 项目收口后不再专项治理
+- 存量风格告警: 全仓 `ruff check` 当前约 397 个 (2026-08-24 已 `--fix` 自动修复 348 个, 剩余为 TRY003/PLR2004/E402 等需手动处理的风格类告警), 暂不专项治理
 - 当前测试文件共 `55+` 个 覆盖 unit smoke scenario performance milestone acceptance 等多个层次
-- 2026-10-19 实测 (conda `agenticrag` 环境): 917 项测试通过; 另有 2 个已知既有失败 (依赖真实 `.milvus` 索引的评测用例与 1 个 markdown chunk 用例), 属环境相关存量问题, 与 Phase 5 改动无关
+- 2026-12-06 修复并验证 (`6d419bd..e277b4a`): 已修复此前 2 个存量失败用例 (`tests/test_pdf_and_chunking.py` 与 `tests/test_evaluation_run.py`), 新增 `tests/unit/test_api_server.py` 与 `tests/unit/test_milvus_store.py`, 过滤上游 `starlette`/`anyio` `BlockingPortal` 弃用告警 (`pyproject.toml`), 并改用仓库相对路径验收与基线样例跟踪 (`.artifacts/reports/rag_eval_baseline_sample.{json,md}`). 本次实测 (`conda run -n agenticrag`): `scripts/run_offline_regression.sh` (`56 passed, 4 skipped`), 以及 CI `unit and contract regression` 4 个文件 (`68 passed`) 全部通过 (`tests/unit` 全量在 `6d419bd` 实测 `724 passed`)

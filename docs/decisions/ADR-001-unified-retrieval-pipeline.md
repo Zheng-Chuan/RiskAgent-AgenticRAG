@@ -34,4 +34,4 @@ Accepted
 ## 相关文件
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [retriever_factory.py](file:///Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG/src/riskagent_agenticrag/rag/retriever_factory.py)
+- [retriever_factory.py](../../src/riskagent_agenticrag/rag/retriever_factory.py)

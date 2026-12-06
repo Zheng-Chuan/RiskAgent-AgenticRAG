@@ -223,9 +223,13 @@
     |               | bundle 目录下 request response structured_response trace
     |               | trace 写 retriever_version prompt_version model_id
     |               v
-[API 返回]
-    | 返回 answer citations claims evidence_set decision_log status
+[API 返回] (`src/riskagent_agenticrag/api/server.py` + `static/` SPA)
+    | 认证: /v1/ask, /v1/chat, /v1/llm/usage 强制 X-API-Key / Bearer 鉴权 (API_KEY_ENABLED=true 时未认证返回 401)
+    | 限流: slowapi 优先读取 X-Forwarded-For / X-Real-IP 识别反向代理后的真实客户端 IP
+    | 返回 answer citations claims evidence_set decision_log status failure_reason
+    | debug 透出 latency_ms token_usage gates ({refusal, evidence, numeric})
     | docs 不对外暴露
+    | 探针与静态页: /healthz /readyz (复用活跃 MilvusClient 避免 Milvus Lite 锁冲突) /metrics 与浅色证据链 SPA (/ 与 /static/)
     v
 [用户]
 ```
@@ -264,9 +268,10 @@
     +-> 先 build_embeddings
     |    用 embed_query("dim_probe") 计算向量维度
     |
-    +-> build_milvus_client
-    |    若设 MILVUS_URI 或 host/port 则连外部 Milvus
-    |    否则默认写 .milvus/milvus.db
+    +-> build_milvus_client (`indexing/milvus_store.py`)
+    |    若设 MILVUS_URI 则连指定 URI
+    |    若 RISKAGENT_USE_DOCKER_MILVUS=false (生产/容器默认) 则强制走内嵌 Milvus Lite .milvus/milvus.db (milvus-lite>=3.2.0,<4.0.0)
+    |    否则若设 MILVUS_HOST/PORT 则连外部 Milvus; 默认回退 .milvus/milvus.db
     |
     +-> 计算源文件 sha1
     |    先结合 manifest 里的 schema_fingerprint 判断是否需要全量重建

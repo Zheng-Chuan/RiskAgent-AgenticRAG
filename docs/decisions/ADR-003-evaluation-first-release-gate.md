@@ -30,4 +30,4 @@ README 和对外口径只引用能映射到具体报告的结论.
 ## 相关文件
 
 - [PRD.md](../PRD.md)
-- [run.py](file:///Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG/src/riskagent_agenticrag/evaluation/run.py)
+- [run.py](../../src/riskagent_agenticrag/evaluation/run.py)

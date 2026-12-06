@@ -220,3 +220,17 @@ Threshold Gate 判定: PASS, 阈值失败 0 项, 基线回归 0 项.
 | 2026-10-19 | phase5_table_questions | 58/58 | C1 部分验证成功 | 新增 8 道表格题 (q51-q58, qrels 指向表格 chunk, gold 值逐项对照 PDF 核实): 表格题通过 8/8, gold 表格 chunk 入 top-5 4/8; 关键发现: ① q51/q57 的事实只存在于表格 chunk (d457 p111 maturity method 表), 主链检索命中且答案数值全对 — 表格解析创造了原本不可回答的问题; ② 其余题目的表格事实在 PDF 原生 text 通道已有平铺副本, 表格 chunk 与 text chunk 冗余竞争, gold 命中 4/8; ③ 58 题口径整体: recall@5 0.776 / faithfulness 0.968 / context_recall 0.948 / numeric_consistency 0.933; ④ q56 gold 标注勘误 (bucket 11 = 12.0% 非 7.0%, 模型答案正确) | `.artifacts/reports/rag_eval_phase5_table_questions_20261019_092730.md` |
 | 2026-10-19 | phase5_llm_chunk_clean | 58/58 | 归因闭环; LLM 分块不采用 | ② 干净归因评测: LLM 分块 (split_documents_v2, manifest v5, 2089 chunks) + 表格解析索引, 同 58 题 qrels; faithfulness 0.936 / context_recall 0.908 / context_precision 0.151 / citation 1.000, 题目级 58/58; 对照规则分块 (table_questions): context_precision 0.147 vs 0.151 基本不变 → phase5_pdf_tables_full 的 precision 暴跌与 LLM→规则分块切换无关, 是新索引+58 题口径的结构性低位; LLM 分块其余指标均略低于规则分块, 无任何改善 → 生产维持规则分块 v2; gate FAIL 为 qrels 口径假象: chunk_id=文件名:内容哈希, LLM 分块后边界全变导致旧 gold chunk_id 大量失配 (recall@5 0.466, 12 项回归全源于此), 非真实质量回归 | `.artifacts/reports/rag_eval_phase5_llm_chunk_clean_20261019_120444.md` |
 | 2026-10-19 | contextual_ab_llm_brief | 58/58 | 结论: 无显著收益, 维持 off | ③ C2 llm_brief A/B (同 LLM 分块索引, brief 经 `scripts/backfill_context_briefs.py` 补齐至 2089/2089 全覆盖后评测): faithfulness 0.939 (+0.003) / context_recall 0.930 (+0.022) / context_precision 0.144 (-0.008) / answer_correctness 0.344 (-0.024); 检索层 recall@5 0.500 (+0.034, CI [0.379,0.621] 与 off [0.345,0.586] 大幅重叠) / MRR 0.418 (+0.013, 不显著); 与 short_brief (context_precision +81%) 不同, llm_brief 对 precision 无改善 → RFC-003 最终判决: 三变体 (embedding 注入 / BM25 llm_brief / BM25 short_brief) 全部实测, 生产默认维持 off | `.artifacts/reports/rag_eval_contextual_ab_llm_brief_20261019_131851.md` |
+
+## 2026-12-06 在线运行时探针与已知评测缺口
+
+说明: 本节记录 2026-12-06 `k3s` (`risk-rag` 命名空间 `/rag/`) 上线后的实时探针观测与诚实评测边界, 不改动上表任何历史评测数字 (`0.80` / `0.982` / `58/58`), 且与 `config/eval_thresholds.json` 中的发布门禁阈值 (`recall@5 >= 0.60`, `faithfulness >= 0.75`, `citation_coverage >= 0.80`, `answer_relevancy >= 0.70`, `numeric_consistency_score >= 0.80`, `glossary_consistency_score >= 0.90`) 严格区分.
+
+- **线上 `/rag/` 实时探针 (非离线全量评测)**:
+  - 请求 `POST /rag/v1/ask`: `{"question": "What is FRTB and its main goals?", "max_rounds": 2}` (携带 `X-API-Key`)
+  - 观测响应: HTTP `200`, `latency_ms=24627.74`, `token_usage={'prompt_tokens': 1788, 'completion_tokens': 391}`, `citations=5`, `claims=8`, `evidence_set=5`, `gates={'refusal': 'pass', 'evidence': 'fail', 'numeric': 'skipped'}`, `failure_reason={'category': 'evidence_numeric_mismatch', 'claim_id': 'cl_1'}`, `status='failed'`
+  - 判读: 说明线上运行时严格 Evidence Gate 正常工作, 当合成回答出现缺少检索证据支撑的数值声明 (`cl_1`) 时直接阻断并置为 `failed`, 不会伪装通过或放行幻觉
+- **已知评测与质量缺口 (Open Gaps)**:
+  - **LLM-as-Judge 一致性校准待补**: 尚未完成 LLM judge 与人工标注的 Cohen's κ 一致性标定 (计划 2026-12-08 排期)
+  - **间接提示词注入对抗集待补**: 尚未纳入 indirect prompt injection 评测集与专项防御验证 (计划 2026-12-08 排期)
+  - **离线回归定位边界**: `scripts/run_offline_regression.sh` 使用 `EMBEDDINGS_PROVIDER=hash` 与 `EVAL_CITATION_JUDGE_MODE=heuristic`, 仅用于验证代码契约与门禁逻辑不退化, 不作为真实检索/生成精度证明
+  - **默认执行模式**: `settings.features.agentic_mode` (`AGENTIC_MODE`) 默认保持 `false` (LangGraph 确定性主链), 未在生产默认开启自主工具循环

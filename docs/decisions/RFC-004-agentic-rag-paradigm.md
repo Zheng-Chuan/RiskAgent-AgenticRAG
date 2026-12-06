@@ -8,7 +8,7 @@ Closed (2026-08-25 项目收口): 阶段一检索工具化已实现且默认关�
 
 - 检索能力封装为 LLM 可调用的工具: semantic_search / keyword_search / structured_lookup / chunk_read, 见 [retrieval_tools.py](../../src/riskagent_agenticrag/agents/retrieval_tools.py)
 - Agentic RAG 执行入口: 模型自主循环选择并调用工具, 见 [agentic_rag_runner.py](../../src/riskagent_agenticrag/agents/agentic_rag_runner.py)
-- 配置开关 `settings.features.agentic_rag` (默认关闭), 开启后走 agentic 模式, 关闭走 LangGraph 预定义主链, 见 [app.py](../../src/riskagent_agenticrag/app.py)
+- 配置开关 `settings.features.agentic_mode` (`AGENTIC_MODE`, 默认 `false`), 开启后走 agentic 模式, 关闭走 LangGraph 预定义主链, 见 [app.py](../../src/riskagent_agenticrag/app.py)
 - 单测覆盖: [test_retrieval_tools.py](../../tests/unit/test_retrieval_tools.py) / [test_agentic_rag_runner.py](../../tests/unit/test_agentic_rag_runner.py)
 
 ## 收口决策 (2026-08-25)

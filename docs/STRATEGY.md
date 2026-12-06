@@ -103,6 +103,11 @@
 
 P0-P2 计划于 2026 Q3 起排期, 实际全部在 2026-08-25 前完成闭环 (v10b gate 首次全绿 -> v10d 50/50 -> v10f 混合策略上线), 未启动方向 (RAPTOR / Agentic RAG 完整迁移 / 退化告警) 经评估后取消, 第一轮收口. 第二轮 (Phase 5 / RFC-006) 于 2026-10-06 重开, 四项主线 2026-10-18 落地, 收尾项 2026-10-19 完成, 第二轮收口.
 
+### 5.6 工程化部署与待决差距 (2026-12-06)
+
+- 交付收口: API 服务完成代理感知限流、`X-API-Key` 鉴权与 `debug.{latency_ms, token_usage, gates}` 透出, 并提供轻量级浅色主题合规证据链 SPA (`src/riskagent_agenticrag/api/static/`, 只做证据透明化展示, 不扩张通用平台功能); `k3s` 部署迁移至 `risk-rag` 命名空间并收敛为内嵌 Milvus Lite 3.2 (`RISKAGENT_USE_DOCKER_MILVUS=false`) + Traefik `/rag/` 网关
+- 诚实保留待决差距: `settings.features.agentic_mode` 生产默认保持 `false`; LLM-as-Judge 人工一致性校准 (Cohen's κ) 与间接提示词注入 (indirect prompt injection) 对抗用例待 2026-12-08 排期补齐; 存量 ~397 个 `ruff` 风格告警不阻塞主链与 CI
+
 ---
 
 ## 6. 一句话战略口径

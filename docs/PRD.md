@@ -149,8 +149,17 @@
 - RFC-006 四项 (A2 置信区间 / B 长上下文基线 / C1 表格解析 / C2 变体 A/B) 已于 2026-10-18 落地, 结论见 [phase-5](./phases/phase-5-frontier-alignment.md) 与 [EVALUATION_LOG](./evaluations/EVALUATION_LOG.md)
 - 收尾项 (2026-10-19 完成): ① 表格题验证 C1 收益 (表格解析使原本不可回答的问题可回答); ② LLM 分块干净归因评测 (LLM 分块无改善, 生产维持规则分块 v2); ③ C2 llm_brief A/B (无显著收益, RFC-003 关闭, Contextual Retrieval 三变体终态为生产默认 off)
 
+### 9.2 工程加固与生产部署更新 (2026-12-06)
+
+- API 与前端工作台 (`src/riskagent_agenticrag/api/server.py`, `static/`): 新增浅色主题交互式合规证据链 SPA (`/` 与 `/static/`), `server.py` 补全 `debug.{latency_ms, token_usage, gates}`, `X-Forwarded-For`/`X-Real-IP` 反向代理限流, `/v1/llm/usage` 补齐 `X-API-Key` 鉴权, `/readyz` 复用活跃 `MilvusClient` 避免 Milvus Lite 锁冲突
+- `k3s` 部署与 CI (`deploy/k8s/`, `.github/workflows/ci.yml`): 迁移至 `risk-rag` 命名空间, 收敛为内嵌 `milvus-lite>=3.2.0,<4.0.0` (`RISKAGENT_USE_DOCKER_MILVUS=false`, 移除 `10-milvus.yaml`, 改由 `30-app.yaml` initContainer 校验下载 `milvus-rule-v2-20261019.tar.gz` 到 `riskagent-data-pvc`) + `20-redis.yaml` + `40-ingress.yaml` (Traefik `/rag` 前缀剥离); CI 拆出 `release-gate` 与 `build-push` (`ghcr.io`, `6d419bd..e277b4a` 绿灯; `volc-ecs` 因 `ghcr.io` CDN 限速采用同源 `Dockerfile` 本地构建导入 `k3s containerd`, `imagePullPolicy: IfNotPresent`)
+- 测试与实时探针实证: 修复 2 个历史存量失败用例 (`tests/test_pdf_and_chunking.py` 与 `tests/test_evaluation_run.py`); live `/rag/` 对 `"What is FRTB and its main goals?"` (`max_rounds=2`) 返回 HTTP 200, `gates={'refusal': 'pass', 'evidence': 'fail', 'numeric': 'skipped'}`, `failure_reason={'category': 'evidence_numeric_mismatch', 'claim_id': 'cl_1'}` (`status: failed`), 验证严格 Evidence Gate 运行时拦截行为
+
 ### 已知边界
 
+- `settings.features.agentic_mode` (`AGENTIC_MODE`) 默认仍为 `false` (默认走 LangGraph 确定性主链, 除非显式开启)
+- LLM-as-Judge 与人工标注的一致性校准 (Cohen's κ) 及间接提示词注入 (indirect prompt injection) 对抗用例尚待补齐 (计划 2026-12-08 排期)
+- 全仓约 397 个存量 `ruff` 风格告警保留不阻塞 CI
 - gate_labels 样本量偏小, 统计显著性有限 (评测集扩充已评估后移出范围, 见 [RFC-006](./decisions/RFC-006-frontier-gap-closing-roadmap.md) 范围调整记录; CI 口径由 [Phase 5](./phases/phase-5-frontier-alignment.md) 提供)
 - ragas 副指标 `context_precision_no_ref` / `answer_correctness` 偏低且未进 gate, 已由 [PRECISION_SLICE_ANALYSIS](./evaluations/PRECISION_SLICE_ANALYSIS.md) 定量归因 (口径假象为主), 不再调整口径
 

@@ -723,6 +723,8 @@
 
 #### Q45: "prompt injection 从向量库进入系统 你怎么防"
 
+- 当前真实情况
+  - 间接提示词注入 (indirect prompt injection) 对抗用例尚未入评测集, 计划于 2026-12-08 排期补齐
 - 推荐回答框架
   - content sanitization
   - indexed content signing

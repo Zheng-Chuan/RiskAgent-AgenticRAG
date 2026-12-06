@@ -39,4 +39,4 @@ Accepted
 ## 相关文件
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [gates.py](file:///Users/zhengchuan/Documents/TECH/Repo/RiskAgent-AgenticRAG/src/riskagent_agenticrag/validators/gates.py)
+- [gates.py](../../src/riskagent_agenticrag/validators/gates.py)

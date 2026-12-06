@@ -12,6 +12,7 @@ dependencies = [
     "langchain-community>=0.3.0,<0.4.0",
     "langchain-openai>=0.2.0,<0.3.0",
     "pymilvus[milvus_lite]>=2.4.0,<3.0.0",
+    "milvus-lite>=3.2.0,<4.0.0",
     "pydantic>=2.0.0,<3.0.0",
     "pydantic-settings>=2.0.0,<3.0.0",
     "python-dotenv>=1.0.0,<2.0.0",

@@ -55,6 +55,7 @@ def test_run_evaluation_uses_max_retrieval_k_for_final_k() -> None:
     with (
         patch("riskagent_agenticrag.evaluation.run.load_dataset", return_value=[_Item()]),
         patch("riskagent_agenticrag.evaluation.run.incremental_index"),
+        patch("riskagent_agenticrag.evaluation.run._verify_index_ready"),
         patch("riskagent_agenticrag.evaluation.run.build_retriever", side_effect=_fake_build_retriever),
         patch(
             "riskagent_agenticrag.evaluation.run.run_langgraph_agentic_chat",

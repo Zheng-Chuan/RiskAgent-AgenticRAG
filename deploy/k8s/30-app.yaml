@@ -1,9 +1,9 @@
-# RiskAgent API 应用部署
+# RiskAgent API 应用部署 (risk-rag 命名空间, Milvus Lite 3.2 内嵌向量库 + initContainer 快照初始化)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: riskagent-api
-  namespace: riskagent
+  namespace: risk-rag
   labels:
     app.kubernetes.io/name: riskagent-api
 spec:
@@ -18,20 +18,46 @@ spec:
       labels:
         app.kubernetes.io/name: riskagent-api
     spec:
-      # 等待 Milvus 和 Redis 就绪
+      imagePullSecrets:
+        - name: ghcr-pull-secret
       initContainers:
-        - name: wait-milvus
-          image: curlimages/curl:8.10.1
+        - name: bootstrap-milvus-index
+          image: alpine:3.20
           command:
             - sh
             - -c
             - |
-              echo "等待 Milvus 就绪..."
-              until curl -sf http://milvus:9091/healthz; do
-                echo "Milvus 未就绪 等待中..."
-                sleep 5
-              done
-              echo "Milvus 已就绪"
+              set -eu
+              MANIFEST="/app/.milvus/index_manifest.json"
+              DB_MANIFEST="/app/.milvus/milvus.db/collections/riskagent_agenticrag/manifest.json"
+              EXPECTED_FP="6943df7bb4e01b2eba01a76724589840d2fd5928"
+              URL="https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/download/data-index-rule-v2-20261019/milvus-rule-v2-20261019.tar.gz"
+              EXPECTED_SHA256="d5bf135421596e364cede015e1ad15aebe85d56c45c24bffcdf2944cb49fac91"
+
+              if [ -f "$MANIFEST" ] && [ -f "$DB_MANIFEST" ] && grep -q "$EXPECTED_FP" "$MANIFEST"; then
+                echo "Milvus index snapshot already bootstrapped ($EXPECTED_FP), skipping."
+                exit 0
+              fi
+
+              echo "Bootstrapping Milvus index snapshot..."
+              apk add --no-cache curl ca-certificates >/dev/null 2>&1 || true
+              TMP_TGZ="/tmp/milvus-index.tar.gz"
+              if command -v curl >/dev/null 2>&1; then
+                curl -fL --retry 3 --retry-delay 5 -o "$TMP_TGZ" "$URL"
+              else
+                wget -O "$TMP_TGZ" "$URL"
+              fi
+              echo "${EXPECTED_SHA256}  ${TMP_TGZ}" | sha256sum -c -
+              find /app/.milvus -mindepth 1 -maxdepth 1 ! -name 'lost+found' -exec rm -rf {} +
+              tar -xzf "$TMP_TGZ" -C /app/.milvus
+              rm -f "$TMP_TGZ"
+              test -f "$MANIFEST"
+              test -f "$DB_MANIFEST"
+              grep -q "$EXPECTED_FP" "$MANIFEST"
+              echo "Milvus index bootstrap complete."
+          volumeMounts:
+            - name: app-data
+              mountPath: /app/.milvus
         - name: wait-redis
           image: redis:7-alpine
           command:
@@ -39,15 +65,21 @@ spec:
             - -c
             - |
               echo "等待 Redis 就绪..."
-              until redis-cli -h redis -p 6379 -a riskagent ping | grep PONG; do
+              until redis-cli -h redis -p 6379 -a "${REDIS_PASSWORD:-riskagent}" ping | grep PONG; do
                 echo "Redis 未就绪 等待中..."
                 sleep 3
               done
               echo "Redis 已就绪"
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: riskagent-secret
+                  key: REDIS_PASSWORD
       containers:
         - name: api
-          image: riskagent-agenticrag:v10f-hybrid
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/zheng-chuan/riskagent-agenticrag:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8000
               name: http
@@ -68,24 +100,24 @@ spec:
             httpGet:
               path: /healthz
               port: 8000
-            initialDelaySeconds: 15
+            initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /healthz
               port: 8000
-            initialDelaySeconds: 60
-            periodSeconds: 30
-            timeoutSeconds: 10
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
             failureThreshold: 3
           resources:
             requests:
-              memory: "1Gi"
-              cpu: "500m"
+              memory: "512Mi"
+              cpu: "250m"
             limits:
-              memory: "4Gi"
-              cpu: "2000m"
+              memory: "2Gi"
+              cpu: "1500m"
       volumes:
         - name: app-data
           persistentVolumeClaim:
@@ -94,15 +126,16 @@ spec:
           emptyDir: {}
 
 ---
-# 应用持久化存储 (Milvus 索引数据)
+# 应用持久化存储 (Milvus Lite 3.2 Parquet 索引数据)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: riskagent-data-pvc
-  namespace: riskagent
+  namespace: risk-rag
   labels:
     app.kubernetes.io/name: riskagent-api
 spec:
+  storageClassName: local-path
   accessModes:
     - ReadWriteOnce
   resources:
@@ -110,20 +143,19 @@ spec:
       storage: 2Gi
 
 ---
-# API Service (NodePort 暴露到本地)
+# API Service (ClusterIP, 由 Traefik Ingress 统一暴露)
 apiVersion: v1
 kind: Service
 metadata:
   name: riskagent-api
-  namespace: riskagent
+  namespace: risk-rag
   labels:
     app.kubernetes.io/name: riskagent-api
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app.kubernetes.io/name: riskagent-api
   ports:
     - name: http
       port: 8000
       targetPort: 8000
-      nodePort: 30800

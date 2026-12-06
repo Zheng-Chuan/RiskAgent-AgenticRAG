@@ -16,16 +16,21 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
-# 安装项目依赖 (不安装 dev 依赖, 不安装 hf 可选依赖; eval 组启用 RAGAS 评测)
+# 安装项目依赖 (不安装 dev 依赖, 不安装 hf 可选依赖; 可选 INSTALL_EVAL=true 安装 RAGAS 评测)
+ARG INSTALL_EVAL=false
 COPY src/ /build/src/
-RUN pip install --no-cache-dir -e "/build[eval]" || pip install --no-cache-dir -e /build
+RUN if [ "$INSTALL_EVAL" = "true" ]; then \
+      pip install --no-cache-dir -e "/build[eval]"; \
+    else \
+      pip install --no-cache-dir -e /build; \
+    fi
 
 # ---- 运行阶段: 精简镜像 ----
 FROM python:3.10-slim AS runtime
 
 # 运行时系统依赖
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl procps \
+    curl procps libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 
 # 复制虚拟环境

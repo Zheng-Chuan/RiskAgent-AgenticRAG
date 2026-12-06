@@ -1,8 +1,8 @@
-# RiskAgent-AgenticRAG k8s 命名空间
+# RiskAgent-AgenticRAG k8s 命名空间 (幂等参考; 集群已预创建 risk-rag 命名空间与 ResourceQuota)
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: riskagent
+  name: risk-rag
   labels:
     app.kubernetes.io/name: riskagent-agenticrag
     app.kubernetes.io/part-of: riskagent-agenticrag

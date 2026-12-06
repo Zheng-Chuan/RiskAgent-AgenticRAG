@@ -26,6 +26,9 @@ def build_milvus_client(*, persist_dir: Path) -> MilvusClient:
     uri = os.getenv("MILVUS_URI")
     if uri:
         return MilvusClient(uri=uri)
+    use_docker_raw = os.getenv("RISKAGENT_USE_DOCKER_MILVUS")
+    if use_docker_raw is not None and use_docker_raw.strip().lower() in {"false", "0", "no"}:
+        return MilvusClient(uri=_default_lite_uri(persist_dir=persist_dir))
     host = os.getenv("MILVUS_HOST")
     port = os.getenv("MILVUS_PORT")
     if host and port:

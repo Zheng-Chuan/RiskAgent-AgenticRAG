@@ -1,9 +1,9 @@
-# Redis 部署
+# Redis 部署 (risk-rag 命名空间, 轻量化资源配额)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: redis
-  namespace: riskagent
+  namespace: risk-rag
   labels:
     app.kubernetes.io/name: redis
 spec:
@@ -41,11 +41,11 @@ spec:
             periodSeconds: 20
           resources:
             requests:
-              memory: "128Mi"
-              cpu: "100m"
+              memory: "64Mi"
+              cpu: "50m"
             limits:
-              memory: "512Mi"
-              cpu: "500m"
+              memory: "256Mi"
+              cpu: "250m"
       volumes:
         - name: redis-data
           persistentVolumeClaim:
@@ -57,10 +57,11 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: redis-pvc
-  namespace: riskagent
+  namespace: risk-rag
   labels:
     app.kubernetes.io/name: redis
 spec:
+  storageClassName: local-path
   accessModes:
     - ReadWriteOnce
   resources:
@@ -68,12 +69,12 @@ spec:
       storage: 1Gi
 
 ---
-# Redis Service
+# Redis Service (ClusterIP)
 apiVersion: v1
 kind: Service
 metadata:
   name: redis
-  namespace: riskagent
+  namespace: risk-rag
   labels:
     app.kubernetes.io/name: redis
 spec:

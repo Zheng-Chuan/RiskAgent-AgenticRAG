@@ -66,11 +66,30 @@ class Week2PdfAndChunkingTest(unittest.TestCase):
     def test_markdown_chunk_has_section_path_and_line_range(self) -> None:
         from riskagent_agenticrag.rag.ingestion import split_documents
 
-        md = "# Title\n\n## Section A\nLine1\nLine2\n\n## Section B\nLine3\n"
+        md = (
+            "# Title Overview\n"
+            "Regulatory capital overview for trading book frameworks.\n\n"
+            "## Section A\n"
+            "FRTB market risk framework introduces stricter risk factor eligibility rules.\n"
+            "Standardized approach and internal models require desk-level backtesting.\n\n"
+            "## Section B\n"
+            "Credit valuation adjustment captures counterparty credit spread risk capital.\n"
+        )
         docs = [Document(page_content=md, metadata={"source": "tmp.md", "file_type": "md", "_source_text": md})]
-        chunks = split_documents(docs)
+        chunks = split_documents(docs, use_llm_chunking=False)
         self.assertTrue(chunks)
-        self.assertTrue(any(bool(c.metadata.get("section_path")) for c in chunks))
-        self.assertTrue(any(isinstance(c.metadata.get("start_line"), int) for c in chunks))
-        self.assertTrue(any(isinstance(c.metadata.get("end_line"), int) for c in chunks))
+        self.assertTrue(any("Section A" in str(c.metadata.get("section_path") or "") for c in chunks))
+        self.assertTrue(
+            any(
+                isinstance(c.metadata.get("start_line"), int) and int(c.metadata.get("start_line")) >= 1
+                for c in chunks
+            )
+        )
+        self.assertTrue(
+            any(
+                isinstance(c.metadata.get("end_line"), int)
+                and int(c.metadata.get("end_line")) >= int(c.metadata.get("start_line") or 0)
+                for c in chunks
+            )
+        )
 

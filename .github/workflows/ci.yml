@@ -24,6 +24,58 @@ jobs:
       - name: offline regression
         run: |
           bash scripts/run_offline_regression.sh
+      - name: unit and contract regression
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+          HF_DATASETS_OFFLINE: "1"
+          EMBEDDINGS_PROVIDER: "hash"
+          RISKAGENT_ENABLE_LLM_APPEAL: "false"
+        run: |
+          python -m pytest \
+            tests/test_pdf_and_chunking.py \
+            tests/test_evaluation_run.py \
+            tests/unit/test_api_server.py \
+            tests/unit/test_milvus_store.py \
+            -v
       - name: release acceptance
+        if: ${{ secrets.LLM_API_KEY != '' }}
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           bash scripts/release_acceptance.sh
+
+  build-push:
+    needs: release-gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set short SHA tag
+        run: |
+          echo "SHA12=$(echo "${GITHUB_SHA}" | cut -c1-12)" >> "$GITHUB_ENV"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push GHCR image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/zheng-chuan/riskagent-agenticrag:sha-${{ env.SHA12 }}
+            ghcr.io/zheng-chuan/riskagent-agenticrag:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

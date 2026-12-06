@@ -435,3 +435,146 @@ class TestReadyzEndpoint:
         assert resp.status_code == 503
         data = resp.json()
         assert data["status"] == "not_ready"
+
+    def test_readyz_reuses_existing_retriever_milvus_client(self, tmp_path):
+        """When system._retriever already holds a MilvusClient, /readyz must reuse it."""
+        from types import SimpleNamespace
+        from riskagent_agenticrag.api.server import _ready_details, settings
+
+        mock_client = MagicMock()
+        mock_client.list_collections.return_value = ["riskagent_agenticrag"]
+        dense_stub = SimpleNamespace(_client=mock_client)
+        hybrid_stub = SimpleNamespace(dense_retriever=dense_stub)
+        adv_stub = SimpleNamespace(base_retriever=hybrid_stub)
+
+        (tmp_path / "index_manifest.json").write_text("{}", encoding="utf-8")
+        mock_emb = MagicMock()
+        mock_emb.embed_query.return_value = [0.1, 0.2]
+
+        with patch.object(settings.paths, "persist_dir", tmp_path), \
+             patch.dict(os.environ, {"RISKAGENT_PERSIST_DIR": str(tmp_path), "LLM_API_KEY": "k"}), \
+             patch("riskagent_agenticrag.api.server.build_embeddings", return_value=mock_emb), \
+             patch("riskagent_agenticrag.api.server.build_milvus_client") as mock_build_client, \
+             patch("riskagent_agenticrag.api.server.system") as mock_system:
+            mock_system._retriever = adv_stub
+            mock_system._retriever_persist_dir = tmp_path
+            ok, details = _ready_details()
+
+        assert ok is True
+        assert details["milvus"]["ok"] is True
+        mock_client.list_collections.assert_called_once()
+        mock_build_client.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Tests: SPA, Debug Fields, Auth on /v1/llm/usage, Proxy Key Func
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestSpaAndHardening:
+    """Test SPA static serving, auth on /v1/llm/usage, debug fields, and proxy IP extraction."""
+
+    def test_spa_root_and_static_assets(self, test_client):
+        """GET / should serve HTML and GET /static/app.js + styles.css should return 200."""
+        root_resp = test_client.get("/")
+        assert root_resp.status_code == 200
+        assert "text/html" in root_resp.headers.get("content-type", "")
+        assert "RiskAgent" in root_resp.text
+        assert "./static/styles.css" in root_resp.text
+        assert "./static/app.js" in root_resp.text
+
+        js_resp = test_client.get("/static/app.js")
+        assert js_resp.status_code == 200
+        assert "./v1/ask" in js_resp.text
+        assert "./v1/chat" in js_resp.text
+        assert "./healthz" in js_resp.text
+
+        css_resp = test_client.get("/static/styles.css")
+        assert css_resp.status_code == 200
+
+    @patch("riskagent_agenticrag.api.server.get_token_tracker")
+    def test_llm_usage_enforces_auth_when_enabled(self, mock_tracker_fn):
+        """GET /v1/llm/usage should return 401 without key and 200 with valid key when auth is enabled."""
+        from riskagent_agenticrag.api.server import settings as server_settings
+
+        mock_tracker = MagicMock()
+        mock_tracker.get_usage.return_value = {"total_calls": 1}
+        mock_tracker_fn.return_value = mock_tracker
+
+        original_enabled = server_settings.api_auth.enabled
+        object.__setattr__(server_settings.api_auth, "enabled", True)
+        try:
+            with patch.dict(os.environ, {"API_KEY_SECRET": "usage-secret-key"}):
+                client = TestClient(app)
+                unauth = client.get("/v1/llm/usage")
+                assert unauth.status_code == 401
+
+                authed = client.get("/v1/llm/usage", headers={"X-API-Key": "usage-secret-key"})
+                assert authed.status_code == 200
+                assert authed.json()["total_calls"] == 1
+        finally:
+            object.__setattr__(server_settings.api_auth, "enabled", original_enabled)
+
+    @patch("riskagent_agenticrag.api.server.system")
+    def test_ask_returns_debug_latency_tokens_and_gates(self, mock_system, test_client):
+        """POST /v1/ask should populate debug.latency_ms, debug.token_usage, and debug.gates."""
+        mock_system.chat.return_value = {
+            "status": "ok",
+            "answer": "FRTB defines market risk capital rules.",
+            "citations": [],
+            "claims": [],
+            "evidence_set": [],
+            "decision_log": [],
+            "failure_reason": None,
+            "total_token_usage": {"prompt_tokens": 120, "completion_tokens": 35},
+            "debug": {"run_id": "run-dbg-1"},
+        }
+        resp = test_client.post("/v1/ask", json={"question": "What is FRTB?"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "tool_traces" not in body
+        dbg = body["debug"]
+        assert isinstance(dbg["latency_ms"], float)
+        assert dbg["latency_ms"] >= 0.0
+        assert dbg["token_usage"] == {"prompt_tokens": 120, "completion_tokens": 35}
+        assert dbg["gates"] == {"refusal": "pass", "evidence": "pass", "numeric": "pass"}
+
+    def test_derive_gate_status_failure_categories(self):
+        """_derive_gate_status should accurately map each gate failure category."""
+        from riskagent_agenticrag.api.server import _derive_gate_status
+
+        assert _derive_gate_status("failed", {"category": "retrieval_empty"}) == {
+            "refusal": "fail",
+            "evidence": "skipped",
+            "numeric": "skipped",
+        }
+        assert _derive_gate_status("failed", {"category": "evidence_missing"}) == {
+            "refusal": "pass",
+            "evidence": "fail",
+            "numeric": "skipped",
+        }
+        assert _derive_gate_status("failed", {"category": "numeric_calculated_mismatch"}) == {
+            "refusal": "pass",
+            "evidence": "pass",
+            "numeric": "fail",
+        }
+
+    def test_client_ip_proxy_headers(self):
+        """_client_ip should extract first IP from X-Forwarded-For, then X-Real-IP."""
+        from starlette.requests import Request
+        from riskagent_agenticrag.api.server import _client_ip
+
+        scope_xff = {
+            "type": "http",
+            "headers": [(b"x-forwarded-for", b"203.0.113.9, 10.0.0.1")],
+            "client": ("127.0.0.1", 12345),
+        }
+        assert _client_ip(Request(scope_xff)) == "203.0.113.9"
+
+        scope_xreal = {
+            "type": "http",
+            "headers": [(b"x-real-ip", b"198.51.100.42")],
+            "client": ("127.0.0.1", 12345),
+        }
+        assert _client_ip(Request(scope_xreal)) == "198.51.100.42"

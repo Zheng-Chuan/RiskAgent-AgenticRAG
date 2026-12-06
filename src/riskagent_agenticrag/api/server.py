@@ -7,12 +7,14 @@ import logging
 import os
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import ValidationError
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -54,7 +56,22 @@ except ValueError:
     _REQ_LAT_MS = REGISTRY._names_to_collectors["riskagent_http_request_latency_ms"]
 
 # ---- 速率限制 ----
-limiter = Limiter(key_func=get_remote_address)
+def _client_ip(request: Request) -> str:
+    """Extract client IP behind proxy headers (X-Forwarded-For / X-Real-IP), fallback to peer IP."""
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        first_ip = xff.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    x_real = request.headers.get("x-real-ip")
+    if x_real:
+        real_ip = x_real.strip()
+        if real_ip:
+            return real_ip
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=_client_ip, enabled=bool(settings.rate_limit.enabled))
 
 # ---- 认证 ----
 security = HTTPBearer(auto_error=False)
@@ -138,17 +155,65 @@ def _error_from_http(*, code: int, detail: Any) -> ApiError:
 # 响应构造 (统一复用)
 # ---------------------------------------------------------------------------
 
-def _make_response(*, request_id: str, out: dict[str, Any]) -> AskResponse:
+_REFUSAL_FAILURE_CATEGORIES = {
+    "refusal_incomplete",
+    "retrieval_empty",
+    "no_evidence",
+    "refusal_unclear",
+}
+_EVIDENCE_FAILURE_CATEGORIES = {
+    "evidence_incomplete",
+    "evidence_missing",
+    "evidence_not_found",
+    "evidence_not_supporting",
+    "evidence_numeric_mismatch",
+}
+_NUMERIC_FAILURE_CATEGORIES = {
+    "numeric_stated_without_evidence",
+    "numeric_calculated_mismatch",
+}
+
+
+def _derive_gate_status(status_val: str, failure_reason: Any) -> dict[str, str]:
+    """Derive deterministic three-gate outcomes from status and failure_reason."""
+    if isinstance(failure_reason, dict):
+        cat = str(failure_reason.get("category") or "").strip().lower()
+        if cat in _REFUSAL_FAILURE_CATEGORIES:
+            return {"refusal": "fail", "evidence": "skipped", "numeric": "skipped"}
+        if cat in _EVIDENCE_FAILURE_CATEGORIES or cat.startswith("evidence_"):
+            return {"refusal": "pass", "evidence": "fail", "numeric": "skipped"}
+        if cat in _NUMERIC_FAILURE_CATEGORIES or cat.startswith("numeric_"):
+            return {"refusal": "pass", "evidence": "pass", "numeric": "fail"}
+        return {"refusal": "fail", "evidence": "skipped", "numeric": "skipped"}
+    if str(status_val or "").strip().lower() == "error":
+        return {"refusal": "fail", "evidence": "skipped", "numeric": "skipped"}
+    return {"refusal": "pass", "evidence": "pass", "numeric": "pass"}
+
+
+def _make_response(
+    *,
+    request_id: str,
+    out: dict[str, Any],
+    latency_ms: float | None = None,
+) -> AskResponse:
+    status_val = str(out.get("status") or "ok")
+    failure_reason = out.get("failure_reason")
+    debug = dict(out.get("debug") or {})
+    if latency_ms is not None:
+        debug["latency_ms"] = round(max(0.0, float(latency_ms)), 2)
+    if "token_usage" not in debug and out.get("total_token_usage") is not None:
+        debug["token_usage"] = out.get("total_token_usage")
+    debug.setdefault("gates", _derive_gate_status(status_val, failure_reason))
     return AskResponse(
         request_id=request_id,
-        status=str(out.get("status") or "ok"),
+        status=status_val,
         answer=str(out.get("answer") or ""),
         citations=list(out.get("citations") or []),
         claims=list(out.get("claims") or []),
         evidence_set=list(out.get("evidence_set") or []),
         decision_log=list(out.get("decision_log") or []),
-        failure_reason=out.get("failure_reason"),
-        debug=dict(out.get("debug") or {}),
+        failure_reason=failure_reason,
+        debug=debug,
         error=None,
     )
 
@@ -202,12 +267,39 @@ def _record_metrics(
 # 就绪探针
 # ---------------------------------------------------------------------------
 
+def _get_existing_milvus_client(persist_dir: Path) -> Any | None:
+    """Reuse an active MilvusClient held by system._retriever to avoid Milvus Lite lock contention."""
+    retriever = getattr(system, "_retriever", None)
+    retriever_dir = getattr(system, "_retriever_persist_dir", None)
+    if retriever is None or retriever_dir != persist_dir:
+        return None
+    cur = retriever
+    for _ in range(6):
+        if cur is None:
+            break
+        dense = getattr(cur, "dense_retriever", None)
+        if dense is not None and getattr(dense, "_client", None) is not None:
+            return dense._client
+        client = getattr(cur, "_client", None)
+        if client is not None:
+            return client
+        cur = getattr(cur, "base_retriever", None)
+    return None
+
+
 def _ready_details() -> tuple[bool, dict[str, Any]]:
     details: dict[str, Any] = {}
     persist_dir = settings.paths.milvus_lite_dir
     manifest_ok = bool(persist_dir.exists() and (persist_dir / MANIFEST_FILENAME).exists())
     details["index_manifest"] = {"ok": manifest_ok, "persist_dir": str(persist_dir)}
-    details["llm_key"] = {"ok": bool(settings.llm.api_key or settings.llm.openai_api_key)}
+    details["llm_key"] = {
+        "ok": bool(
+            settings.llm.api_key
+            or settings.llm.openai_api_key
+            or os.getenv("LLM_API_KEY")
+            or os.getenv("OPENAI_API_KEY")
+        )
+    }
 
     emb_ok = False
     try:
@@ -217,13 +309,29 @@ def _ready_details() -> tuple[bool, dict[str, Any]]:
         details["embeddings_error"] = str(exc)
     details["embeddings"] = {"ok": emb_ok}
 
+    existing_client = _get_existing_milvus_client(persist_dir)
+    temp_client = None
     try:
-        build_milvus_client(persist_dir=persist_dir).list_collections()
+        client = existing_client
+        if client is None:
+            temp_client = build_milvus_client(persist_dir=persist_dir)
+            client = temp_client
+        collections = client.list_collections()
         milvus_ok = True
-        details["milvus"] = {"ok": True, "uri": os.getenv("MILVUS_URI") or str(persist_dir)}
+        details["milvus"] = {
+            "ok": True,
+            "uri": os.getenv("MILVUS_URI") or str(persist_dir),
+            "collections": len(collections) if isinstance(collections, list) else 0,
+        }
     except Exception as exc:
         milvus_ok = False
         details["milvus"] = {"ok": False, "error": str(exc)}
+    finally:
+        if temp_client is not None and hasattr(temp_client, "close"):
+            try:
+                temp_client.close()
+            except Exception:
+                pass
 
     # 检查 Redis 连接（如果启用）
     redis_ok = True
@@ -245,8 +353,12 @@ def _ready_details() -> tuple[bool, dict[str, Any]]:
 # FastAPI 应用 & 路由
 # ---------------------------------------------------------------------------
 
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+
 system = RiskAgentSystem()
 app = FastAPI(title="RiskAgent API", version="v1")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 # 注册速率限制
 app.state.limiter = limiter
@@ -275,6 +387,12 @@ def request_validation_exception_handler(request: Request, exc: RequestValidatio
     return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={"detail": exc.errors()})
 
 
+@app.get("/", include_in_schema=False)
+def spa_index() -> FileResponse:
+    """Serve the evidence-chain SPA."""
+    return FileResponse(STATIC_DIR / "index.html")
+
+
 @app.get("/healthz", response_model=HealthResponse)
 def healthz() -> HealthResponse:
     """健康检查端点."""
@@ -297,7 +415,7 @@ def metrics() -> Response:
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-@app.get("/v1/llm/usage")
+@app.get("/v1/llm/usage", dependencies=[Depends(auth_dep)])
 async def llm_usage():
     """Get LLM token usage statistics and alert status."""
     tracker = get_token_tracker()
@@ -322,7 +440,8 @@ def v1_ask(request: Request, response: Response, req_body: dict[str, Any] = Body
             question=req.question, history=None,
             max_rounds=int(req.max_rounds), request_id=request_id,
         )
-        return _make_response(request_id=request_id, out=out)
+        latency_ms = time.time() * 1000.0 - start
+        return _make_response(request_id=request_id, out=out, latency_ms=latency_ms)
     except HTTPException:
         raise
     except Exception as exc:
@@ -367,7 +486,8 @@ def v1_chat(request: Request, response: Response, req_body: dict[str, Any] = Bod
             question=last_user, history=history_pairs,
             max_rounds=int(req.max_rounds), request_id=request_id,
         )
-        return _make_response(request_id=request_id, out=out)
+        latency_ms = time.time() * 1000.0 - start
+        return _make_response(request_id=request_id, out=out, latency_ms=latency_ms)
     except HTTPException:
         raise
     except Exception as exc:

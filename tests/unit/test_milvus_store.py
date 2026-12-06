@@ -83,6 +83,20 @@ class TestBuildMilvusClient:
             _, kwargs = mock_cls.call_args
             assert "milvus.db" in kwargs["uri"]
 
+    def test_respects_use_docker_milvus_false(self, tmp_path: Path):
+        """RISKAGENT_USE_DOCKER_MILVUS=false 时应忽略 MILVUS_HOST/PORT 并使用 lite URI."""
+        env = {
+            "MILVUS_URI": "",
+            "MILVUS_HOST": "milvus.riskagent.svc.cluster.local",
+            "MILVUS_PORT": "19530",
+            "RISKAGENT_USE_DOCKER_MILVUS": "false",
+        }
+        with patch.dict(os.environ, env, clear=False), \
+             patch("riskagent_agenticrag.indexing.milvus_store.MilvusClient") as mock_cls:
+            build_milvus_client(persist_dir=tmp_path)
+            _, kwargs = mock_cls.call_args
+            assert "milvus.db" in kwargs["uri"]
+
 
 # ---------------------------------------------------------------------------
 # ensure_collection

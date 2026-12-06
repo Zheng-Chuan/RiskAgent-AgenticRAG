@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RiskAgent · AgenticRAG 合规证据链问答</title>
+  <link rel="stylesheet" href="./static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="top-header">
+      <div class="header-inner">
+        <div class="brand-group">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="m9 12 2 2 4-4"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">RiskAgent · AgenticRAG 合规证据链问答</h1>
+            <p class="brand-subtitle">Basel / FRTB / CVA Institutional Regulatory Evidence Workspace</p>
+          </div>
+        </div>
+
+        <div class="header-controls">
+          <button type="button" id="health-pill" class="status-pill status-checking" title="Click to refresh ./healthz">
+            <span class="status-dot"></span>
+            <span id="health-text">Checking...</span>
+          </button>
+
+          <button type="button" id="passkey-btn" class="passkey-btn" title="Configure Visitor Passkey (X-API-Key)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="7.5" cy="15.5" r="5.5"/>
+              <path d="m21 2-9.6 9.6"/>
+              <path d="m15.5 7.5 3 3L22 7l-3-3"/>
+            </svg>
+            <span id="passkey-btn-label">Passkey</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Inline Passkey Unlock Bar (auto-shown on 401 or when configuring passkey) -->
+    <section id="passkey-bar" class="passkey-bar hidden" aria-label="Visitor Passkey Configuration">
+      <div class="passkey-bar-inner">
+        <div class="passkey-info">
+          <strong id="passkey-bar-title">需要访问密钥 (Visitor Passkey)</strong>
+          <span id="passkey-bar-desc">请输入 API Passkey（仅保存在当前浏览器 sessionStorage，请求时通过 X-API-Key 发送）。</span>
+        </div>
+        <form id="passkey-form" class="passkey-form">
+          <input
+            type="password"
+            id="passkey-input"
+            class="passkey-input"
+            placeholder="输入 X-API-Key..."
+            autocomplete="off"
+          />
+          <button type="submit" class="btn-primary btn-sm">解锁保存</button>
+          <button type="button" id="passkey-clear-btn" class="btn-ghost btn-sm">清除</button>
+          <button type="button" id="passkey-close-btn" class="btn-ghost btn-sm">收起</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Main Workspace -->
+    <main class="main-container">
+      <!-- Query Composer Card -->
+      <section class="card composer-card" aria-label="Regulatory Query Composer">
+        <div class="composer-header">
+          <div class="composer-title-row">
+            <span class="section-eyebrow">REGULATORY QUERY</span>
+            <span id="mode-indicator" class="mode-badge">Single-Turn Evidence Mode (./v1/ask)</span>
+          </div>
+          <div class="composer-options">
+            <label class="select-label" for="max-rounds-select">
+              Max Rounds
+              <select id="max-rounds-select" class="select-control">
+                <option value="1">1</option>
+                <option value="2" selected>2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label class="toggle-label" title="Enable multi-turn follow-up via ./v1/chat">
+              <input type="checkbox" id="chat-mode-toggle" />
+              <span>多轮追问 (Chat)</span>
+            </label>
+            <button type="button" id="reset-session-btn" class="btn-ghost btn-xs hidden">重置对话</button>
+          </div>
+        </div>
+
+        <form id="query-form" class="query-form">
+          <textarea
+            id="question-input"
+            class="question-textarea"
+            rows="3"
+            placeholder="输入金融监管与市场风险问题，例如：FRTB 标准法与内部模型法下的流动性期限（Liquidity Horizons）如何划分？ (Ctrl/Cmd + Enter 提交)"
+            required
+          ></textarea>
+
+          <div class="composer-footer">
+            <div class="presets-group" aria-label="Curated Regulatory Presets">
+              <span class="presets-label">精选监管预设：</span>
+              <button type="button" class="preset-chip" data-question="What are the prescribed liquidity horizons for different risk factor categories under the FRTB standardized and internal models approaches?">
+                FRTB 流动性期限
+              </button>
+              <button type="button" class="preset-chip" data-question="How does Credit Valuation Adjustment (CVA) relate to the broader XVA family (DVA, FVA, KVA, MVA) under Basel regulatory capital rules?">
+                CVA vs XVA 范围
+              </button>
+              <button type="button" class="preset-chip" data-question="What are the minimum capital requirements and maturity or effective maturity rules in BCBS d457 for market risk?">
+                Basel d457 期限方法
+              </button>
+              <button type="button" class="preset-chip" data-question="How do the FRTB standardized approach, residual risk add-on (RRAO), and default risk charge (DRC) establish the market risk capital floor?">
+                Market Risk 资本底线
+              </button>
+            </div>
+
+            <div class="submit-group">
+              <button type="button" id="clear-btn" class="btn-ghost">清空</button>
+              <button type="submit" id="submit-btn" class="btn-primary">
+                <span id="submit-btn-text">执行证据链检索</span>
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Multi-Round Progress Banner -->
+        <div id="loading-panel" class="loading-panel hidden" aria-live="polite">
+          <div class="loading-top">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="loading-headline">正在执行多轮 Agentic RAG 检索与三道门禁校验（通常需要 5–25 秒）...</span>
+          </div>
+          <div class="loading-steps">
+            <div class="load-step" data-step="0">1. 查询路由与改写</div>
+            <div class="load-step" data-step="1">2. 混合检索与重排</div>
+            <div class="load-step" data-step="2">3. Self-RAG / CRAG 评估</div>
+            <div class="load-step" data-step="3">4. 答案合成与三道门禁</div>
+          </div>
+        </div>
+
+        <!-- Error Banner -->
+        <div id="error-banner" class="error-banner hidden" role="alert">
+          <div class="error-banner-body">
+            <strong id="error-title">请求失败</strong>
+            <span id="error-message"></span>
+          </div>
+          <button type="button" id="error-unlock-btn" class="btn-primary btn-xs hidden">输入 Passkey</button>
+        </div>
+      </section>
+
+      <!-- Multi-turn Conversation History Strip (only shown in chat mode when history exists) -->
+      <section id="history-strip" class="history-strip hidden" aria-label="Conversation History">
+        <div class="history-header">
+          <span class="section-eyebrow">CONVERSATION CONTEXT</span>
+          <span id="history-count" class="muted-text"></span>
+        </div>
+        <div id="history-list" class="history-list"></div>
+      </section>
+
+      <!-- Empty Welcome State -->
+      <section id="empty-state" class="card empty-state">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+        </div>
+        <h2>机构级合规检索与可验证证据链</h2>
+        <p>提交监管问题或点击上方预设标签，系统将返回带分段引用的回答、三道确定性门禁结果（Refusal / Evidence / Numeric）、Claim–Evidence 交互映射及 Self-RAG 多轮改写轨迹。</p>
+      </section>
+
+      <!-- Results Workspace -->
+      <div id="results-workspace" class="results-workspace hidden">
+        <!-- Answer Card -->
+        <section class="card answer-card" aria-label="Verified Answer">
+          <div class="answer-header">
+            <div class="answer-meta-left">
+              <span class="section-eyebrow">SYNTHESIZED ANSWER</span>
+              <span id="response-status-pill" class="meta-pill">OK</span>
+              <span id="request-id-pill" class="meta-pill mono" title="Request ID"></span>
+            </div>
+            <div class="answer-meta-right">
+              <span id="latency-pill" class="metric-pill" title="End-to-end API latency">-- ms</span>
+              <span id="token-pill" class="metric-pill" title="Prompt + Completion Tokens">-- tokens</span>
+            </div>
+          </div>
+
+          <!-- Three Gate Badges -->
+          <div class="gates-row" aria-label="Deterministic Validation Gates">
+            <div id="gate-refusal" class="gate-badge gate-pass">
+              <span class="gate-dot"></span>
+              <span class="gate-name">Refusal Gate</span>
+              <span class="gate-state">PASS</span>
+            </div>
+            <div id="gate-evidence" class="gate-badge gate-pass">
+              <span class="gate-dot"></span>
+              <span class="gate-name">Evidence Gate</span>
+              <span class="gate-state">PASS</span>
+            </div>
+            <div id="gate-numeric" class="gate-badge gate-pass">
+              <span class="gate-dot"></span>
+              <span class="gate-name">Numeric Gate</span>
+              <span class="gate-state">PASS</span>
+            </div>
+          </div>
+
+          <!-- Failure Reason Callout (if any) -->
+          <div id="failure-callout" class="failure-callout hidden">
+            <strong id="failure-category"></strong>
+            <span id="failure-message"></span>
+          </div>
+
+          <!-- Answer Markdown Body -->
+          <article id="answer-body" class="answer-body"></article>
+        </section>
+
+        <!-- Interactive Evidence Chain Panel (2-Column Grid) -->
+        <section class="evidence-grid" aria-label="Interactive Evidence Chain">
+          <!-- Left: Claims & Citations -->
+          <div class="card panel-card">
+            <div class="panel-header">
+              <div>
+                <span class="section-eyebrow">CLAIMS &amp; CITATIONS</span>
+                <h3 class="panel-title">论断与引用索引</h3>
+              </div>
+              <span id="claims-count-badge" class="count-badge">0 claims</span>
+            </div>
+            <p class="panel-hint">点击任意 Claim 或 Citation，右侧自动高亮并滚动至对应原文证据卡片。</p>
+            <div id="claims-list" class="claims-list"></div>
+
+            <div class="citations-divider">
+              <span class="section-eyebrow">EXTRACTED CITATIONS</span>
+              <span id="citations-count-badge" class="count-badge">0 citations</span>
+            </div>
+            <div id="citations-list" class="citations-list"></div>
+          </div>
+
+          <!-- Right: Evidence Set Cards -->
+          <div class="card panel-card">
+            <div class="panel-header">
+              <div>
+                <span class="section-eyebrow">EVIDENCE SET</span>
+                <h3 class="panel-title">溯源证据片段</h3>
+              </div>
+              <span id="evidence-count-badge" class="count-badge">0 chunks</span>
+            </div>
+            <div id="evidence-list" class="evidence-list"></div>
+          </div>
+        </section>
+
+        <!-- Collapsible Retrieval & Query Rewrite Trace Panel -->
+        <section class="card trace-card" aria-label="Retrieval and Query Rewrite Trace">
+          <details id="trace-details">
+            <summary class="trace-summary">
+              <div class="trace-summary-left">
+                <span class="section-eyebrow">OBSERVABILITY TRACE</span>
+                <span class="trace-title">检索与查询改写轨迹 (Retrieval &amp; Query Rewrite Trace)</span>
+              </div>
+              <div class="trace-summary-right">
+                <span id="rounds-count-badge" class="count-badge">0 rounds</span>
+                <span id="decisions-count-badge" class="count-badge">0 steps</span>
+                <span class="chevron" aria-hidden="true">▾</span>
+              </div>
+            </summary>
+
+            <div class="trace-content">
+              <div class="trace-subblock">
+                <h4 class="trace-subtitle">Self-RAG / CRAG 检索轮次 (debug.self_rag.rounds)</h4>
+                <div id="rounds-list" class="rounds-list"></div>
+              </div>
+
+              <div class="trace-subblock">
+                <h4 class="trace-subtitle">编排决策日志 (decision_log)</h4>
+                <div id="decision-log-list" class="decision-log-list"></div>
+              </div>
+            </div>
+          </details>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="./static/app.js" defer></script>
+</body>
+</html>

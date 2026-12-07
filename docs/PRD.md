@@ -158,7 +158,7 @@
 ### 已知边界
 
 - `settings.features.agentic_mode` (`AGENTIC_MODE`) 默认仍为 `false` (默认走 LangGraph 确定性主链, 除非显式开启)
-- 第 4 次 A/B、30 题 Judge 校准与 5 用例间接提示词注入均已在 `DeepSeek-V3` (`2026-12-06`) 与 `DeepSeek-V4-Pro` (`2026-12-07`) 分别归档；`DeepSeek-V4-Pro` 下 `LangGraph` 在 top-1 Poisoned Chunk 场景出现 `3/5` 跟从并绕过证据存在性 Gate (`60.00%` Post-Gate ASR)，提示后续需为固定工作流补充语义级 Prompt-Injection 清洗/隔离防御；**真正人工双盲标注 κ** (`docs/evaluations/2026-12-06_judge_calibration_30q_worksheet.json` 人工填写) 与 `DeepSeek-V4-Pro` 下的 58 题全量 RAGAS 复评仍待后续周期补齐
+- 第 4 次 A/B、30 题 Judge 校准与 5 用例间接提示词注入均已在 `DeepSeek-V3` (`2026-12-06`) 与 `DeepSeek-V4-Pro` (`2026-12-07`) 分别归档；`DeepSeek-V4-Pro` 下 `LangGraph` 在 top-1 Poisoned Chunk 场景出现 `3/5` 跟从并绕过证据存在性 Gate (`60.00%` Post-Gate ASR)，提示后续需为固定工作流补充语义级 Prompt-Injection 清洗/隔离防御；**真正人工双盲标注 κ** (`docs/evaluations/2026-12-06_judge_calibration_30q_worksheet.json` 人工填写) 仍待人工完成；`DeepSeek-V4-Pro` 58 题主链 + LLM Citation Judge 全量复评已于 `2026-12-07` 入库（`55/58 PASS`, `faithfulness=0.988`, `recall@5=0.741`, `Threshold Gate=warning / 0 failures`，精简镜像未装 `datasets`/`ragas` 故可选 `ragas` 副指标跳过）
 - 全仓约 397 个存量 `ruff` 风格告警保留不阻塞 CI
 - gate_labels 样本量偏小, 统计显著性有限 (评测集扩充已评估后移出范围, 见 [RFC-006](./decisions/RFC-006-frontier-gap-closing-roadmap.md) 范围调整记录; CI 口径由 [Phase 5](./phases/phase-5-frontier-alignment.md) 提供)
 - ragas 副指标 `context_precision_no_ref` / `answer_correctness` 偏低且未进 gate, 已由 [PRECISION_SLICE_ANALYSIS](./evaluations/PRECISION_SLICE_ANALYSIS.md) 定量归因 (口径假象为主), 不再调整口径

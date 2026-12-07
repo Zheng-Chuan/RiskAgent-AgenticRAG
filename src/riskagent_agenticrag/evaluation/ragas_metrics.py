@@ -102,7 +102,7 @@ def _get_ragas_llm() -> Any:
 
     api_key = settings.llm.resolved_api_key
 
-    model_name = settings.llm.model or "qwen3-8b"
+    model_name = settings.llm.model or "deepseek-ai/DeepSeek-V4-Pro"
     extra_kwargs: dict[str, Any] = {}
     if "qwen3" in model_name.lower():
         extra_kwargs["extra_body"] = {"enable_thinking": False}

@@ -255,9 +255,12 @@
     | 表格 chunk 不再切割 且豁免参考文献 junk 启发式
     | 默认 llm_semantic_split_document 语义切割 (可配开关切规则分块)
     v
+[runtime LLM & embeddings 配置说明 (settings.py / 容器默认)]
+    | Chat LLM 默认 (`settings.llm`): SiliconFlow API (`https://api.siliconflow.cn/v1`) + `deepseek-ai/DeepSeek-V4-Pro` (2026-12-07 由 `DeepSeek-V3` 升级)
+    | 生产/容器 Embedding (`settings.embeddings`): 默认 `provider=openai` + `Qwen/Qwen3-Embedding-4B` (远程 SiliconFlow 兼容接口, 免容器内 PyTorch/HF 权重)
+
 [embeddings]
-    | 默认 provider = hf
-    | 默认模型来自 settings.embeddings.model_name
+    | 历史 CLI/evaluation.run 回退注释 (若显式指定 hf):
     | 优先尝试项目本地 models/embeddings/<model>
     | 否则按模型名离线加载 HuggingFace 缓存
     | local_files_only = true

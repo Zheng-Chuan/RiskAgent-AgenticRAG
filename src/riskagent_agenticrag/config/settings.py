@@ -85,7 +85,7 @@ class LLMConfig(BaseSettings):
     api_key: SecretStr | None = Field(default=None, alias="LLM_API_KEY")
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     base_url: str = "https://api.siliconflow.cn/v1"
-    model: str = "deepseek-ai/DeepSeek-V3"
+    model: str = "deepseek-ai/DeepSeek-V4-Pro"
     provider: str = "openai_compatible"
 
     @property

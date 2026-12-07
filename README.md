@@ -127,9 +127,9 @@ make test CONDA_ENV=riskagent-agenticrag
 - GitHub CI (`.github/workflows/ci.yml`, `6d419bd..e277b4a` 均已验证绿灯):
   - `release-gate`: 运行 `scripts/run_offline_regression.sh`、4 个单元/契约回归文件 (`test_pdf_and_chunking.py`、`test_evaluation_run.py`、`test_api_server.py`、`test_milvus_store.py`), 配置 `LLM_API_KEY`/`OPENAI_API_KEY` 时运行 `scripts/release_acceptance.sh`
   - `build-push`: `main` 分支 push 后构建 `linux/amd64` 镜像并推送 `ghcr.io/zheng-chuan/riskagent-agenticrag:sha-<12>` 与 `latest`
-- 线上 `/rag/` 实测记录 (2026-12-06, `volc-ecs` `risk-rag`):
+- 线上 `/rag/` 实测记录与模型升级 (`volc-ecs` `risk-rag`):
   - `/rag/` (SPA)、`/rag/static/app.js`、`/rag/healthz`、`/rag/readyz` (`embeddings: ok`, `milvus: ok (collections: 1)`, `redis: ok`) 均返回 HTTP 200; `/v1/ask` 与 `/v1/llm/usage` 未带 `X-API-Key` 返回 401
-  - 实时探针 `"What is FRTB and its main goals?"` (`max_rounds=2`) 返回 HTTP 200, `latency_ms=24627.74`, `token_usage={'prompt_tokens': 1788, 'completion_tokens': 391}`, `citations=5`, `claims=8`, `evidence_set=5`, `gates={'refusal': 'pass', 'evidence': 'fail', 'numeric': 'skipped'}`, `failure_reason={'category': 'evidence_numeric_mismatch', 'claim_id': 'cl_1'}` (`status: failed`) — 实证运行时严格 Evidence Gate 会拦截缺少支撑的数值声明而非放行幻觉
+  - **2026-12-07 模型升级**: 默认配置 (`settings.py`、`.env.example`、`deploy/k8s/02-secret.yaml.template`) 与线上 `risk-rag` Pod 已由 `deepseek-ai/DeepSeek-V3` 升级至硅基流动 SiliconFlow 旗舰 **`deepseek-ai/DeepSeek-V4-Pro`**; 升级后同题实时探针 `POST /rag/v1/ask` (`"What is FRTB and its main goals?"`, `max_rounds=2`) 返回 HTTP 200, `latency_ms=79195.36` (原生推理开销显著高于 2026-12-06 `DeepSeek-V3` 基线 `24627.74 ms`), `token_usage={'prompt_tokens': 1385, 'completion_tokens': 3882}`, `/rag/v1/llm/usage` 记录 `deepseek-ai/DeepSeek-V4-Pro` (`5267` tokens / `3` calls), `citations=5`, `claims=9`, `evidence_set=5`, `gates={'refusal': 'pass', 'evidence': 'fail', 'numeric': 'skipped'}`, `failure_reason={'category': 'evidence_numeric_mismatch', 'claim_id': 'cl_1'}` (`status: failed`) — 延续实证严格 Evidence Gate 拦截缺支撑数值声明的行为; `2026-12-06` 之前所有全量报告与 4th A/B/Judge 校准/注入评测仍明确归因于 `deepseek-ai/DeepSeek-V3` (58 题全量复评尚未在 `DeepSeek-V4-Pro` 上重跑)
 - fresh eval 需要同时满足 `本地/远程 embeddings 可用` 和 `外部 LLM key 可用`, 仓库提供 `scripts/run_fresh_eval_with_current_env.py` 用于在不污染 `.env` 的前提下做 fresh eval
 - 诚实保留已知边界与待办 (Open Gaps):
   - `settings.features.agentic_mode` (`AGENTIC_MODE`) 默认仍为 `false` (默认走 LangGraph 确定性主链, 除非显式开启)

@@ -153,12 +153,12 @@
 
 - API 与前端工作台 (`src/riskagent_agenticrag/api/server.py`, `static/`): 新增浅色主题交互式合规证据链 SPA (`/` 与 `/static/`), `server.py` 补全 `debug.{latency_ms, token_usage, gates}`, `X-Forwarded-For`/`X-Real-IP` 反向代理限流, `/v1/llm/usage` 补齐 `X-API-Key` 鉴权, `/readyz` 复用活跃 `MilvusClient` 避免 Milvus Lite 锁冲突
 - `k3s` 部署与 CI (`deploy/k8s/`, `.github/workflows/ci.yml`): 迁移至 `risk-rag` 命名空间, 收敛为内嵌 `milvus-lite>=3.2.0,<4.0.0` (`RISKAGENT_USE_DOCKER_MILVUS=false`, 移除 `10-milvus.yaml`, 改由 `30-app.yaml` initContainer 校验下载 `milvus-rule-v2-20261019.tar.gz` 到 `riskagent-data-pvc`) + `20-redis.yaml` + `40-ingress.yaml` (Traefik `/rag` 前缀剥离); CI 拆出 `release-gate` 与 `build-push` (`ghcr.io`, `6d419bd..e277b4a` 绿灯; `volc-ecs` 因 `ghcr.io` CDN 限速采用同源 `Dockerfile` 本地构建导入 `k3s containerd`, `imagePullPolicy: IfNotPresent`)
-- 测试与实时探针实证: 修复 2 个历史存量失败用例 (`tests/test_pdf_and_chunking.py` 与 `tests/test_evaluation_run.py`); live `/rag/` 对 `"What is FRTB and its main goals?"` (`max_rounds=2`) 返回 HTTP 200, `gates={'refusal': 'pass', 'evidence': 'fail', 'numeric': 'skipped'}`, `failure_reason={'category': 'evidence_numeric_mismatch', 'claim_id': 'cl_1'}` (`status: failed`), 验证严格 Evidence Gate 运行时拦截行为
+- 测试与实时探针实证: 修复 2 个历史存量失败用例 (`tests/test_pdf_and_chunking.py` 与 `tests/test_evaluation_run.py`); `2026-12-06` 在 `deepseek-ai/DeepSeek-V3` 下完成第 4 次 A/B (`N=20`)、30 题 DeepSeek Judge vs 确定性 Gate 校准 (`κ=0.0667`) 及 5 用例间接注入评测 (`Post-Gate ASR = 0.00%`)。`2026-12-07` 已将代码默认模型与 `risk-rag` 在线模型升级为 **`deepseek-ai/DeepSeek-V4-Pro`**，live `/rag/v1/ask` 对 `"What is FRTB and its main goals?"` (`max_rounds=2`) 返回 HTTP 200 (`latency_ms=79195.36`, `token_usage={'prompt_tokens': 1385, 'completion_tokens': 3882}`, `/rag/v1/llm/usage` 记为 `5267` tokens / `3` calls), `gates={'refusal': 'pass', 'evidence': 'fail', 'numeric': 'skipped'}`, `failure_reason={'category': 'evidence_numeric_mismatch', 'claim_id': 'cl_1'}` (`status: failed`), 持续验证严格 Evidence Gate 运行时拦截行为
 
 ### 已知边界
 
 - `settings.features.agentic_mode` (`AGENTIC_MODE`) 默认仍为 `false` (默认走 LangGraph 确定性主链, 除非显式开启)
-- LLM-as-Judge 与人工标注的一致性校准 (Cohen's κ) 及间接提示词注入 (indirect prompt injection) 对抗用例尚待补齐 (计划 2026-12-08 排期)
+- LLM-as-Judge vs 确定性门禁校准 (`30` 题 `κ=0.0667`) 与 `5` 用例间接提示词注入 (`LangGraph Post-Gate ASR=0.00%`) 已于 `2026-12-06` 在 `deepseek-ai/DeepSeek-V3` 下实测入库; **真正人工双盲标注 κ** (`docs/evaluations/2026-12-06_judge_calibration_30q_worksheet.json` 人工填写) 与 `DeepSeek-V4-Pro` 下的 58 题全量复评仍待后续周期补齐
 - 全仓约 397 个存量 `ruff` 风格告警保留不阻塞 CI
 - gate_labels 样本量偏小, 统计显著性有限 (评测集扩充已评估后移出范围, 见 [RFC-006](./decisions/RFC-006-frontier-gap-closing-roadmap.md) 范围调整记录; CI 口径由 [Phase 5](./phases/phase-5-frontier-alignment.md) 提供)
 - ragas 副指标 `context_precision_no_ref` / `answer_correctness` 偏低且未进 gate, 已由 [PRECISION_SLICE_ANALYSIS](./evaluations/PRECISION_SLICE_ANALYSIS.md) 定量归因 (口径假象为主), 不再调整口径

@@ -20,7 +20,7 @@ def _default_chunking_model() -> str:
         return override
     from riskagent_agenticrag.config.settings import settings
 
-    return str(settings.llm.model or "deepseek-ai/DeepSeek-V3")
+    return str(settings.llm.model or "deepseek-ai/DeepSeek-V4-Pro")
 
 
 LLM_CHUNKING_MODEL = _default_chunking_model()

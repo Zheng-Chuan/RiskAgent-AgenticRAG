@@ -15,8 +15,8 @@ class TestSettings:
         """测试默认配置."""
         settings = Settings()
         assert settings.project_name == "RiskAgent-AgenticRAG"
-        # .env 中配置 LLM_MODEL=deepseek-ai/DeepSeek-V3, 测试应匹配实际配置
-        assert settings.llm.model == "deepseek-ai/DeepSeek-V3"
+        # .env 中配置 LLM_MODEL=deepseek-ai/DeepSeek-V4-Pro, 测试应匹配实际配置
+        assert settings.llm.model == "deepseek-ai/DeepSeek-V4-Pro"
 
     def test_milvus_config_defaults(self):
         """测试 Milvus 配置默认值."""

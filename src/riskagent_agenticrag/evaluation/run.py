@@ -339,14 +339,45 @@ def run_evaluation(
         except Exception:
             retriever_debug = {}
 
+    ckpt_env = str(os.getenv("EVAL_CHECKPOINT_PATH", "") or "").strip()
+    ckpt_path = Path(ckpt_env) if ckpt_env else None
     samples: list[dict[str, Any]] = []
+    seen_qids: set[str] = set()
+    if ckpt_path is not None and ckpt_path.exists():
+        for raw_ln in ckpt_path.read_text(encoding="utf-8").splitlines():
+            raw_ln = raw_ln.strip()
+            if not raw_ln:
+                continue
+            row = json.loads(raw_ln)
+            rid = str(row.get("id") or "")
+            if rid and rid not in seen_qids:
+                seen_qids.add(rid)
+                samples.append(row)
+        logger.info("eval_progress: loaded %d checkpointed samples from %s", len(samples), ckpt_path)
+
     total = len(items)
     logger.info("eval_progress: phase=main_chain start total=%d", total)
     for item_idx, item in enumerate(items, start=1):
         qid = str(item.item_id)
+        if qid in seen_qids:
+            logger.info("eval_progress: %d/%d qid=%s skipped (checkpoint)", item_idx, total, qid)
+            continue
         question = str(item.question)
         t0 = time.perf_counter()
-        out = run_langgraph_agentic_chat(question=question, retriever=retriever)
+        out = None
+        for _attempt in range(3):
+            try:
+                out = run_langgraph_agentic_chat(question=question, retriever=retriever)
+                break
+            except Exception as exc:
+                msg = str(exc).lower()
+                is_transient = any(tok in msg for tok in ("503", "502", "504", "429", "rate limit", "too busy", "timeout", "timed out", "connection"))
+                if is_transient and _attempt < 2:
+                    sleep_s = 10 if _attempt == 0 else 25
+                    logger.warning("eval_progress: %d/%d qid=%s transient error attempt %d/3, sleeping %ds: %s", item_idx, total, qid, _attempt + 1, sleep_s, exc)
+                    time.sleep(sleep_s)
+                    continue
+                raise
         latency_ms = (time.perf_counter() - t0) * 1000.0
         # 每题进度日志: 序号/总数/题号/耗时/检索轮数, 便于长评测监控
         _rounds_done = sum(
@@ -431,6 +462,11 @@ def run_evaluation(
                 "seal_replacements": seal_replacements,
             }
         )
+        if ckpt_path is not None:
+            ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+            with ckpt_path.open("a", encoding="utf-8") as _fh:
+                _fh.write(json.dumps(samples[-1], ensure_ascii=False) + "\n")
+                _fh.flush()
 
     _debug_emit("A", "post_loop_complete", data={"samples": len(samples), "profile": str(profile or "all")})
     logger.info("eval_progress: phase=main_chain done samples=%d", len(samples))

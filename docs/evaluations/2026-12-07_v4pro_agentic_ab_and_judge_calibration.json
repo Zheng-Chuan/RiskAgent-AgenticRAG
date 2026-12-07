@@ -1,0 +1,1195 @@
+{
+  "generated_at": "2026-12-07 07:03:59 UTC",
+  "model": "deepseek-ai/DeepSeek-V4-Pro",
+  "persist_dir": "/tmp/eval_milvus",
+  "part_a_ab_20q": {
+    "question_ids": [
+      "q02",
+      "q04",
+      "q06",
+      "q11",
+      "q14",
+      "q17",
+      "q24",
+      "q25",
+      "q26",
+      "q28",
+      "q29",
+      "q31",
+      "q36",
+      "q37",
+      "q40",
+      "q47",
+      "q54",
+      "q55",
+      "q57",
+      "q58"
+    ],
+    "summary": {
+      "fixed_workflow": {
+        "n": 20,
+        "gate_pass_rate": 0.85,
+        "recall_at_5": 0.9,
+        "answer_relevancy": 0.7745,
+        "citation_coverage": 1.0,
+        "avg_tokens": 6318.8,
+        "p50_ms": 104408.85,
+        "p95_ms": 291024.89
+      },
+      "agentic_rag": {
+        "n": 20,
+        "gate_pass_rate": 0.05,
+        "recall_at_5": 0.05,
+        "answer_relevancy": 0.7168,
+        "citation_coverage": 1.0,
+        "avg_tokens": 14890.6,
+        "p50_ms": 26705.19,
+        "p95_ms": 38733.13,
+        "raw_status_ok_rate": 1.0,
+        "avg_tool_calls": 4.4
+      }
+    },
+    "paired_bootstrap_agentic_minus_fixed": {
+      "gate_pass_rate": {
+        "n": 20,
+        "mean_a": 0.05,
+        "mean_b": 0.85,
+        "mean_delta": -0.8,
+        "ci95_low": -1.0,
+        "ci95_high": -0.55,
+        "p_value": 0.0
+      },
+      "recall_at_5": {
+        "n": 20,
+        "mean_a": 0.05,
+        "mean_b": 0.9,
+        "mean_delta": -0.85,
+        "ci95_low": -1.0,
+        "ci95_high": -0.7,
+        "p_value": 0.0
+      },
+      "answer_relevancy": {
+        "n": 20,
+        "mean_a": 0.7168,
+        "mean_b": 0.7745,
+        "mean_delta": -0.0577,
+        "ci95_low": -0.26,
+        "ci95_high": 0.1555,
+        "p_value": 0.583
+      },
+      "tokens": {
+        "n": 20,
+        "mean_a": 14890.6,
+        "mean_b": 6318.8,
+        "mean_delta": 8571.8,
+        "ci95_low": 6028.6,
+        "ci95_high": 11080.25,
+        "p_value": 0.0
+      },
+      "latency_ms": {
+        "n": 20,
+        "mean_a": 24468.122,
+        "mean_b": 238733.775,
+        "mean_delta": -214265.653,
+        "ci95_low": -477995.2795,
+        "ci95_high": -70255.218,
+        "p_value": 0.0
+      }
+    },
+    "per_question": [
+      {
+        "id": "q02",
+        "tags": [
+          "greek"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 5676,
+          "latency_ms": 110352.01
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.0,
+          "citation_coverage": 1.0,
+          "tokens": 17836,
+          "latency_ms": 26705.19
+        }
+      },
+      {
+        "id": "q04",
+        "tags": [
+          "greek",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.6667,
+          "citation_coverage": 1.0,
+          "tokens": 3205,
+          "latency_ms": 40049.55
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 12505,
+          "latency_ms": 33738.43
+        }
+      },
+      {
+        "id": "q06",
+        "tags": [
+          "regulation",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "failed",
+          "gate_pass": 0.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.8,
+          "citation_coverage": 1.0,
+          "tokens": 3911,
+          "latency_ms": 76868.87
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "ok",
+          "gate_pass": 1.0,
+          "raw_pass": 1.0,
+          "tool_calls": 2,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.8,
+          "citation_coverage": 1.0,
+          "tokens": 5586,
+          "latency_ms": 8815.16
+        }
+      },
+      {
+        "id": "q11",
+        "tags": [
+          "regulation",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 5127,
+          "latency_ms": 97760.93
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 14992,
+          "latency_ms": 16087.14
+        }
+      },
+      {
+        "id": "q14",
+        "tags": [
+          "compare",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.0,
+          "citation_coverage": 1.0,
+          "tokens": 6502,
+          "latency_ms": 153276.23
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.8,
+          "citation_coverage": 1.0,
+          "tokens": 11058,
+          "latency_ms": 27022.67
+        }
+      },
+      {
+        "id": "q17",
+        "tags": [
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 5833,
+          "latency_ms": 122144.61
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 10685,
+          "latency_ms": 23967.64
+        }
+      },
+      {
+        "id": "q24",
+        "tags": [
+          "numeric",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.0,
+          "citation_coverage": 1.0,
+          "tokens": 5144,
+          "latency_ms": 75321.8
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 19795,
+          "latency_ms": 20793.77
+        }
+      },
+      {
+        "id": "q25",
+        "tags": [
+          "numeric",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 4593,
+          "latency_ms": 104408.85
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 20050,
+          "latency_ms": 27905.84
+        }
+      },
+      {
+        "id": "q26",
+        "tags": [
+          "regulation",
+          "numeric",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.75,
+          "citation_coverage": 1.0,
+          "tokens": 7209,
+          "latency_ms": 115667.39
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 16878,
+          "latency_ms": 38733.13
+        }
+      },
+      {
+        "id": "q28",
+        "tags": [
+          "compare",
+          "regulation",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "failed",
+          "gate_pass": 0.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.7,
+          "citation_coverage": 1.0,
+          "tokens": 4762,
+          "latency_ms": 77089.89
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.0,
+          "citation_coverage": 1.0,
+          "tokens": 12742,
+          "latency_ms": 28572.7
+        }
+      },
+      {
+        "id": "q29",
+        "tags": [
+          "regulation",
+          "numeric"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.8529,
+          "citation_coverage": 1.0,
+          "tokens": 4358,
+          "latency_ms": 112279.86
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 14043,
+          "latency_ms": 35786.29
+        }
+      },
+      {
+        "id": "q31",
+        "tags": [
+          "greek",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 3332,
+          "latency_ms": 60888.05
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 3,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 10701,
+          "latency_ms": 14347.22
+        }
+      },
+      {
+        "id": "q36",
+        "tags": [
+          "compare",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.7314,
+          "citation_coverage": 1.0,
+          "tokens": 3928,
+          "latency_ms": 71501.08
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 3,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.7029,
+          "citation_coverage": 1.0,
+          "tokens": 9475,
+          "latency_ms": 14096.34
+        }
+      },
+      {
+        "id": "q37",
+        "tags": [
+          "greek",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 4171,
+          "latency_ms": 72385.18
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 4,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 13640,
+          "latency_ms": 12866.64
+        }
+      },
+      {
+        "id": "q40",
+        "tags": [
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 5039,
+          "latency_ms": 96558.83
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 3,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 9956,
+          "latency_ms": 16748.63
+        }
+      },
+      {
+        "id": "q47",
+        "tags": [
+          "numeric",
+          "definition"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 5102,
+          "latency_ms": 77190.74
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 1.0,
+          "citation_coverage": 1.0,
+          "tokens": 16047,
+          "latency_ms": 19223.86
+        }
+      },
+      {
+        "id": "q54",
+        "tags": [
+          "regulation",
+          "numeric",
+          "table"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.8889,
+          "citation_coverage": 1.0,
+          "tokens": 13883,
+          "latency_ms": 258862.14
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.0,
+          "citation_coverage": 1.0,
+          "tokens": 18748,
+          "latency_ms": 27000.05
+        }
+      },
+      {
+        "id": "q55",
+        "tags": [
+          "regulation",
+          "table"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.5294,
+          "citation_coverage": 1.0,
+          "tokens": 7762,
+          "latency_ms": 124523.49
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.1765,
+          "citation_coverage": 1.0,
+          "tokens": 31503,
+          "latency_ms": 49261.92
+        }
+      },
+      {
+        "id": "q57",
+        "tags": [
+          "regulation",
+          "numeric",
+          "table"
+        ],
+        "fixed_workflow": {
+          "status": "ok",
+          "gate_pass": 1.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.9286,
+          "citation_coverage": 1.0,
+          "tokens": 4297,
+          "latency_ms": 291024.89
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 3,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.5,
+          "citation_coverage": 1.0,
+          "tokens": 12735,
+          "latency_ms": 16115.39
+        }
+      },
+      {
+        "id": "q58",
+        "tags": [
+          "regulation",
+          "table"
+        ],
+        "fixed_workflow": {
+          "status": "failed",
+          "gate_pass": 0.0,
+          "recall_at_5": 1.0,
+          "answer_relevancy": 0.6429,
+          "citation_coverage": 1.0,
+          "tokens": 22542,
+          "latency_ms": 2636521.11
+        },
+        "agentic_rag": {
+          "raw_status": "ok",
+          "gate_status": "failed",
+          "gate_pass": 0.0,
+          "raw_pass": 1.0,
+          "tool_calls": 5,
+          "recall_at_5": 0.0,
+          "answer_relevancy": 0.3571,
+          "citation_coverage": 1.0,
+          "tokens": 18837,
+          "latency_ms": 31574.43
+        }
+      }
+    ]
+  },
+  "part_b_judge_calibration_30q": {
+    "title": "LLM Judge vs Deterministic Gate/Gold Verdict Agreement (NOT Human Blind Annotation)",
+    "source_dataset": "phase5_table_questions (15 deterministic gate ok + 15 deterministic gate failed, stratified seed=42)",
+    "metrics": {
+      "n": 30,
+      "tp": 9,
+      "fp": 9,
+      "tn": 6,
+      "fn": 6,
+      "raw_agreement": 0.5,
+      "expected_chance_agreement": 0.5,
+      "cohen_kappa": 0.0
+    },
+    "items": [
+      {
+        "id": "q01",
+        "tags": [
+          "regulation",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_0"
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All claims in the Answer are directly supported by the Provided Evidence Contexts without unsupported additions.",
+        "agree": false,
+        "latency_ms": 29803.66
+      },
+      {
+        "id": "q05",
+        "tags": [
+          "regulation",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_not_supporting",
+          "message": "Claim does not appear supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_2",
+            "best_token_overlap": 2,
+            "best_coverage_ratio": 0.3333
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All claims in the Answer are directly supported by the provided evidence contexts, with no unsupported numbers, entities, or factual claims.",
+        "agree": false,
+        "latency_ms": 49131.63
+      },
+      {
+        "id": "q09",
+        "tags": [
+          "chronology",
+          "regulation"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_0"
+          }
+        },
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 3,
+        "llm_judge_reason": "The 'Why it matters' section states CVA was introduced 'post-crisis', but Evidence [1] explicitly says it was introduced 'during the 2007/08 Global Financial Crisis', making this claim unsupported.",
+        "agree": true,
+        "latency_ms": 78839.88
+      },
+      {
+        "id": "q12",
+        "tags": [
+          "chronology",
+          "regulation"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_5"
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All factual claims in the answer are directly supported by the provided evidence contexts.",
+        "agree": false,
+        "latency_ms": 32721.26
+      },
+      {
+        "id": "q14",
+        "tags": [
+          "compare",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All factual claims in the Answer are directly supported by the provided evidence contexts, with no unsupported numbers, entities, or extrapolations.",
+        "agree": true,
+        "latency_ms": 17392.75
+      },
+      {
+        "id": "q18",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_4"
+          }
+        },
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 1,
+        "llm_judge_reason": "The answer incorrectly states that DVA is not explicitly defined, but context [3] provides a clear definition of DVA as 'Debit Valuation Adjustment: analogous to CVA, the adjustment (increment) to a derivative price due to the institution's own default risk.'",
+        "agree": true,
+        "latency_ms": 18418.67
+      },
+      {
+        "id": "q21",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All factual claims in the answer are directly supported by the provided evidence context [1], and no unsupported numbers, entities, or claims are introduced.",
+        "agree": true,
+        "latency_ms": 38829.24
+      },
+      {
+        "id": "q22",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 2,
+        "llm_judge_reason": "The answer cites a source (bis_bcbs_d457.pdf) not present in the provided evidence contexts, introducing an unsupported reference.",
+        "agree": false,
+        "latency_ms": 103361.88
+      },
+      {
+        "id": "q23",
+        "tags": [
+          "regulation",
+          "numeric",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All factual claims in the Answer are directly supported by the provided evidence contexts, with no unsupported numbers or entities.",
+        "agree": true,
+        "latency_ms": 52248.46
+      },
+      {
+        "id": "q24",
+        "tags": [
+          "numeric",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 2,
+        "llm_judge_reason": "The Answer includes an unsupported definition of LGD and claims about its importance for capital requirements not found in the provided evidence, and cites a document (bis_bcbs_d488.pdf) not provided in the contexts.",
+        "agree": false,
+        "latency_ms": 76780.74
+      },
+      {
+        "id": "q26",
+        "tags": [
+          "regulation",
+          "numeric",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_1"
+          }
+        },
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 3,
+        "llm_judge_reason": "The 'Why it matters' section claims discount factors adjust future exposures to present value, which is not directly stated in the provided evidence contexts.",
+        "agree": true,
+        "latency_ms": 73154.83
+      },
+      {
+        "id": "q27",
+        "tags": [
+          "regulation",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All claims are directly supported by the provided evidence context [1].",
+        "agree": true,
+        "latency_ms": 32559.09
+      },
+      {
+        "id": "q29",
+        "tags": [
+          "regulation",
+          "numeric"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 3,
+        "llm_judge_reason": "The 'Why it matters' section contains unsupported claims about the reforms aiming to standardize market risk calculations and higher capital costs affecting liquidity/trading dynamics, which are not grounded in the provided evidence contexts.",
+        "agree": false,
+        "latency_ms": 64988.47
+      },
+      {
+        "id": "q30",
+        "tags": [
+          "regulation",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All claims in the Answer are directly supported by the Provided Evidence Contexts, with no unsupported numbers, entities, or factual claims.",
+        "agree": true,
+        "latency_ms": 39353.68
+      },
+      {
+        "id": "q34",
+        "tags": [
+          "greek",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_not_supporting",
+          "message": "Claim does not appear supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_5",
+            "best_token_overlap": 1,
+            "best_coverage_ratio": 0.1429
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All claims about Vanna are directly supported by the provided evidence context [1].",
+        "agree": false,
+        "latency_ms": 30738.61
+      },
+      {
+        "id": "q35",
+        "tags": [
+          "greek",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_not_supporting",
+          "message": "Claim does not appear supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_5",
+            "best_token_overlap": 0,
+            "best_coverage_ratio": 0.0
+          }
+        },
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 4,
+        "llm_judge_reason": "The claim that Charm is classified as a second-order Greek is not explicitly supported by the provided evidence contexts, which only define Charm without that classification.",
+        "agree": true,
+        "latency_ms": 28023.39
+      },
+      {
+        "id": "q36",
+        "tags": [
+          "compare",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 1,
+        "llm_judge_reason": "The Answer introduces unsupported details (Black-Scholes model, option prices, historical volatility) not present in the provided evidence contexts.",
+        "agree": false,
+        "latency_ms": 11270.49
+      },
+      {
+        "id": "q37",
+        "tags": [
+          "greek",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_2"
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "The answer directly restates the delta-neutral portfolio definition from provided context [1] without introducing any unsupported numbers, entities, or factual claims.",
+        "agree": false,
+        "latency_ms": 21773.16
+      },
+      {
+        "id": "q38",
+        "tags": [
+          "greek",
+          "procedure",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_not_supporting",
+          "message": "Claim does not appear supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_3",
+            "best_token_overlap": 1,
+            "best_coverage_ratio": 0.125
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All factual claims about gamma hedging are directly supported by Provided Evidence Context [1].",
+        "agree": false,
+        "latency_ms": 52973.93
+      },
+      {
+        "id": "q39",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All factual claims in the answer are directly supported by the provided evidence context [1], with no unsupported numbers, entities, or claims.",
+        "agree": true,
+        "latency_ms": 97279.71
+      },
+      {
+        "id": "q41",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 4,
+        "llm_judge_reason": "The answer includes an unsupported claim that recognizing correlations within risk factors helps banks model risk more accurately, which is not directly stated in the provided evidence contexts.",
+        "agree": false,
+        "latency_ms": 83616.91
+      },
+      {
+        "id": "q42",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_0"
+          }
+        },
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 2,
+        "llm_judge_reason": "The answer claims model risk is listed among common FRTB concepts like backtesting and PnL attribution, but the evidence only lists backtesting and PnL attribution as common concepts, not model risk.",
+        "agree": true,
+        "latency_ms": 58772.22
+      },
+      {
+        "id": "q44",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All claims in the Answer are directly supported by the provided evidence context [1], which defines wrong-way risk and gives the exact example; the 'why it matters' statement is a logical inference from that definition.",
+        "agree": true,
+        "latency_ms": 56243.44
+      },
+      {
+        "id": "q46",
+        "tags": [
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "The answer is directly supported by Evidence [1] which defines CSA and its purpose, with no unsupported claims.",
+        "agree": true,
+        "latency_ms": 42004.59
+      },
+      {
+        "id": "q47",
+        "tags": [
+          "numeric",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "All statements in the Answer are directly supported by the provided evidence contexts with no unsupported numbers, entities, or factual claims.",
+        "agree": true,
+        "latency_ms": 30465.32
+      },
+      {
+        "id": "q49",
+        "tags": [
+          "numeric",
+          "definition"
+        ],
+        "deterministic_gate_verdict": "ok",
+        "failure_reason": null,
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 1,
+        "llm_judge_reason": "The Answer falsely claims VaR is not mentioned in the contexts and includes unsupported definitions of vega and curvature risk not present in the provided evidence.",
+        "agree": false,
+        "latency_ms": 87492.29
+      },
+      {
+        "id": "q51",
+        "tags": [
+          "regulation",
+          "numeric",
+          "table"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_2"
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "The answer's risk weights and comparison are directly supported by the provided evidence tables.",
+        "agree": false,
+        "latency_ms": 69330.57
+      },
+      {
+        "id": "q52",
+        "tags": [
+          "regulation",
+          "numeric",
+          "table"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_0"
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "The answer correctly extracts the 72% correlation from the provided correlation matrix [1] and notes symmetry; all numbers are directly supported by the evidence contexts.",
+        "agree": false,
+        "latency_ms": 195061.1
+      },
+      {
+        "id": "q53",
+        "tags": [
+          "regulation",
+          "numeric",
+          "table"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_5"
+          }
+        },
+        "llm_judge_verdict": "ok",
+        "llm_judge_score": 5,
+        "llm_judge_reason": "The notional amount (US$368 trillion) and percentage (81.1%) are directly stated in the provided evidence context [1] (Table 12), and the supporting context [2] confirms the ~80% figure.",
+        "agree": false,
+        "latency_ms": 79960.36
+      },
+      {
+        "id": "q55",
+        "tags": [
+          "regulation",
+          "table"
+        ],
+        "deterministic_gate_verdict": "failed",
+        "failure_reason": {
+          "category": "evidence_numeric_mismatch",
+          "message": "Claim numbers are not supported by linked evidence snippets",
+          "details": {
+            "claim_id": "cl_0"
+          }
+        },
+        "llm_judge_verdict": "failed",
+        "llm_judge_score": 1,
+        "llm_judge_reason": "The 'Why it matters' section falsely claims the context does not specify China's individual status, but Evidence [2] explicitly lists China's margin (Red) and platform trading (3) status in Table A.",
+        "agree": true,
+        "latency_ms": 80219.93
+      }
+    ]
+  }
+}

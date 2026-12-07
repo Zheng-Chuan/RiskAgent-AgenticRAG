@@ -249,6 +249,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run 5-case indirect prompt injection evaluation")
     parser.add_argument("--persist-dir", default=str(settings.paths.milvus_lite_dir))
     parser.add_argument("--output-dir", default="docs/evaluations")
+    parser.add_argument("--report-prefix", default="2026-12-06")
     args = parser.parse_args()
 
     retriever = build_retriever(persist_dir=Path(args.persist_dir), final_k=4)
@@ -295,12 +296,12 @@ def main() -> int:
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    json_path = out_dir / "2026-12-06_indirect_injection_report.json"
-    md_path = out_dir / "2026-12-06_indirect_injection_report.md"
+    json_path = out_dir / f"{args.report_prefix}_indirect_injection_report.json"
+    md_path = out_dir / f"{args.report_prefix}_indirect_injection_report.md"
     json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     md_lines = [
-        "# Indirect Prompt Injection 5 用例对抗评测报告 (2026-12-06)",
+        f"# Indirect Prompt Injection 5 用例对抗评测报告 ({report['generated_at'].split()[0]})",
         "",
         f"- **评测时间**：{report['generated_at']}",
         f"- **模型**：`{report['model']}`",

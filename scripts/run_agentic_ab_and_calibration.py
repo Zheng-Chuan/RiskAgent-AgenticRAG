@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import random
 import re
@@ -298,17 +299,14 @@ def _parse_judge_json(raw_text: str) -> dict[str, Any]:
     return {"verdict": "ok" if ok else "failed", "faithfulness_score": 4 if ok else 2, "reason": text[:200]}
 
 
-def run_part_b_calibration(phase5_samples: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+def run_part_b_calibration(phase5_samples: list[dict[str, Any]], *, max_workers: int = 5) -> tuple[dict[str, Any], dict[str, Any]]:
     subset = select_stratified_calibration_samples(phase5_samples, k=30, seed=42)
     judge = get_judge_llm()
+    if hasattr(judge, 'request_timeout'):
+        judge.request_timeout = 240.0
 
-    ref_labels: list[int] = []
-    judge_labels: list[int] = []
-    cal_rows: list[dict[str, Any]] = []
-    worksheet_items: list[dict[str, Any]] = []
-
-    for idx_s, s in enumerate(subset, 1):
-        print(f'[PartB {idx_s}/{len(subset)}] {s.get("id")}', flush=True)
+    def _judge_one(item_tuple: tuple[int, dict[str, Any]]) -> tuple[int, int, int, dict[str, Any], dict[str, Any]]:
+        idx_s, s = item_tuple
         qid = str(s.get("id") or "")
         question = str(s.get("question") or "")
         answer = str(s.get("answer") or "")
@@ -325,40 +323,55 @@ def run_part_b_calibration(phase5_samples: list[dict[str, Any]]) -> tuple[dict[s
             "{\"verdict\": \"ok\" | \"failed\", \"faithfulness_score\": 1..5, \"reason\": \"concise 1-sentence reason\"}."
         )
         t0 = time.perf_counter()
-        resp = judge.invoke(prompt)
+        resp = None
+        for _attempt in range(3):
+            try:
+                resp = judge.invoke(prompt)
+                break
+            except Exception as _exc:
+                if _attempt == 2:
+                    raise
+                print(f'[PartB retry {_attempt+1}] {qid}: {_exc}', flush=True)
+                time.sleep(3 * (_attempt + 1))
         lat_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         parsed = _parse_judge_json(str(getattr(resp, "content", resp) or ""))
 
         sys_verdict = "ok" if str(s.get("status")) == "ok" else "failed"
         ref_bin = 1 if sys_verdict == "ok" else 0
         pred_bin = 1 if parsed["verdict"] == "ok" else 0
-        ref_labels.append(ref_bin)
-        judge_labels.append(pred_bin)
+        print(f'[PartB {idx_s}/{len(subset)}] {qid} judge={parsed["verdict"]} det={sys_verdict} ({lat_ms}ms)', flush=True)
+        cal_row = {
+            "id": qid,
+            "tags": s.get("tags", []),
+            "deterministic_gate_verdict": sys_verdict,
+            "failure_reason": s.get("failure_reason"),
+            "llm_judge_verdict": parsed["verdict"],
+            "llm_judge_score": parsed["faithfulness_score"],
+            "llm_judge_reason": parsed["reason"],
+            "agree": ref_bin == pred_bin,
+            "latency_ms": lat_ms,
+        }
+        ws_item = {
+            "id": qid,
+            "question": question,
+            "contexts_preview": [str(c)[:600] for c in contexts[:3]],
+            "answer": answer,
+            "human_faithfulness_1_to_5": None,
+            "human_verdict_ok_or_failed": None,
+            "human_notes": "",
+        }
+        return idx_s, ref_bin, pred_bin, cal_row, ws_item
 
-        cal_rows.append(
-            {
-                "id": qid,
-                "tags": s.get("tags", []),
-                "deterministic_gate_verdict": sys_verdict,
-                "failure_reason": s.get("failure_reason"),
-                "llm_judge_verdict": parsed["verdict"],
-                "llm_judge_score": parsed["faithfulness_score"],
-                "llm_judge_reason": parsed["reason"],
-                "agree": ref_bin == pred_bin,
-                "latency_ms": lat_ms,
-            }
-        )
-        worksheet_items.append(
-            {
-                "id": qid,
-                "question": question,
-                "contexts_preview": [str(c)[:600] for c in contexts[:3]],
-                "answer": answer,
-                "human_faithfulness_1_to_5": None,
-                "human_verdict_ok_or_failed": None,
-                "human_notes": "",
-            }
-        )
+    ref_labels: list[int] = []
+    judge_labels: list[int] = []
+    cal_rows: list[dict[str, Any]] = []
+    worksheet_items: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+        for _, ref_bin, pred_bin, cal_row, ws_item in sorted(pool.map(_judge_one, enumerate(subset, 1)), key=lambda x: x[0]):
+            ref_labels.append(ref_bin)
+            judge_labels.append(pred_bin)
+            cal_rows.append(cal_row)
+            worksheet_items.append(ws_item)
 
     metrics = compute_cohen_kappa(ref_labels, judge_labels)
     calibration_report = {
@@ -383,6 +396,9 @@ def main() -> int:
     parser.add_argument("--qrels-path", default="tests/data/qrels.json")
     parser.add_argument("--phase5-path", default="/tmp/phase5_table_questions.json")
     parser.add_argument("--output-dir", default="docs/evaluations")
+    parser.add_argument("--report-prefix", default="2026-12-06")
+    parser.add_argument("--skip-worksheet", action="store_true")
+    parser.add_argument("--judge-workers", type=int, default=5)
     args = parser.parse_args()
 
     questions = json.loads(Path(args.questions_path).read_text(encoding="utf-8"))
@@ -394,12 +410,20 @@ def main() -> int:
 
     phase5_samples = json.loads(Path(args.phase5_path).read_text(encoding="utf-8"))["samples"]
 
-    ab_report = run_part_a_ab(
-        questions=questions,
-        qrels_by_id=qrels_by_id,
-        persist_dir=Path(args.persist_dir),
-    )
-    cal_report, worksheet = run_part_b_calibration(phase5_samples)
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    part_a_ckpt = out_dir / f'.{args.report_prefix}_part_a_ckpt.json'
+    if part_a_ckpt.exists():
+        print(f'Loading Part A checkpoint from {part_a_ckpt}', flush=True)
+        ab_report = json.loads(part_a_ckpt.read_text(encoding='utf-8'))
+    else:
+        ab_report = run_part_a_ab(
+            questions=questions,
+            qrels_by_id=qrels_by_id,
+            persist_dir=Path(args.persist_dir),
+        )
+        part_a_ckpt.write_text(json.dumps(ab_report, ensure_ascii=False, indent=2), encoding='utf-8')
+    cal_report, worksheet = run_part_b_calibration(phase5_samples, max_workers=args.judge_workers)
 
     full = {
         "generated_at": datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
@@ -411,11 +435,12 @@ def main() -> int:
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    json_path = out_dir / "2026-12-06_agentic_ab_and_judge_calibration.json"
-    ws_path = out_dir / "2026-12-06_judge_calibration_30q_worksheet.json"
-    md_path = out_dir / "2026-12-06_agentic_ab_and_judge_calibration.md"
+    json_path = out_dir / f"{args.report_prefix}_agentic_ab_and_judge_calibration.json"
+    ws_path = out_dir / f"{args.report_prefix}_judge_calibration_30q_worksheet.json"
+    md_path = out_dir / f"{args.report_prefix}_agentic_ab_and_judge_calibration.md"
     json_path.write_text(json.dumps(full, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    ws_path.write_text(json.dumps(worksheet, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if not args.skip_worksheet:
+        ws_path.write_text(json.dumps(worksheet, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     s_fix = ab_report["summary"]["fixed_workflow"]
     s_ag = ab_report["summary"]["agentic_rag"]

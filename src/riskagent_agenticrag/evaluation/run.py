@@ -166,7 +166,7 @@ def _nested_debug_value(debug: dict[str, Any], key: str) -> Any:
     return None
 
 
-def _sample_contexts(docs: list[Any], *, max_docs: int = 4, max_chars: int = 1800) -> list[str]:
+def _sample_contexts(docs: list[Any], *, max_docs: int = 5, max_chars: int = 1800) -> list[str]:
     """评测上下文应尽量贴近生成链路, 优先使用 expanded_text."""
     contexts: list[str] = []
     for d in docs[:max_docs]:

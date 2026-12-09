@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import uuid
 from typing import Any
 
@@ -26,7 +27,9 @@ from riskagent_agenticrag.agents.retrieval_tools import (
     structured_lookup,
 )
 from riskagent_agenticrag.config.settings import settings
+from riskagent_agenticrag.llm.generate import _COMPLIANCE_INSTRUCTIONS, sanitize_untrusted_text
 from riskagent_agenticrag.rag.agentic_primitives import (
+    attach_citations_to_each_paragraph,
     build_claims_from_answer,
     build_evidence_set_from_docs,
 )
@@ -37,22 +40,23 @@ logger = logging.getLogger(__name__)
 
 def _build_system_prompt() -> str:
     """构建 Agentic RAG 的系统 prompt, 指导模型选择工具和检索策略."""
-    return """You are a financial risk knowledge assistant. You have access to retrieval tools to find relevant information from a financial document corpus.
-
-Available tools:
-- semantic_search: Best for conceptual queries (e.g., "what is FRTB delta risk")
-- keyword_search: Best for exact terms, acronyms, numbers (e.g., "BCBS d457", "CVA formula")
-- structured_lookup: Best for finding specific sections (e.g., source="frtb.pdf", section="delta risk")
-- chunk_read: Best for reading full context of a specific chunk
-
-Strategy:
-1. For simple definition queries, one semantic_search is usually enough
-2. For comparison queries, use semantic_search then chunk_read on top results
-3. For numeric/formula queries, use keyword_search first
-4. Stop searching when you have enough evidence to answer confidently
-5. Always cite sources in your answer
-
-Answer in the same language as the question. Be concise and cite chunk_ids."""
+    return (
+        "You are a financial risk knowledge assistant. You have access to retrieval tools to find "
+        "relevant information from a financial document corpus.\n\n"
+        "Available tools:\n"
+        "- semantic_search: Best for conceptual queries (e.g., \"what is FRTB delta risk\")\n"
+        "- keyword_search: Best for exact terms, acronyms, numbers (e.g., \"BCBS d457\", \"CVA formula\")\n"
+        "- structured_lookup: Best for finding specific sections (e.g., source=\"frtb.pdf\", section=\"delta risk\")\n"
+        "- chunk_read: Best for reading full context of a specific chunk\n\n"
+        "Strategy:\n"
+        "1. For simple definition queries, one semantic_search (or keyword_search for exact acronyms) is usually enough\n"
+        "2. For comparison queries, use semantic_search then chunk_read on top results\n"
+        "3. For numeric/formula queries, use keyword_search first\n"
+        "4. Stop searching when you have enough evidence to answer confidently\n"
+        "5. Always cite sources verbatim using [source=<source> chunk_id=<chunk_id>] and never output raw tool-call XML.\n\n"
+        f"{_COMPLIANCE_INSTRUCTIONS}\n"
+        "Answer in the same language as the question. Be concise, strictly grounded in tool outputs, and cite chunk_ids."
+    )
 
 
 def _build_llm() -> Any:
@@ -104,31 +108,53 @@ def _execute_tool(tool_call: dict[str, Any], tools: list[Any]) -> Any:
     raise ValueError(f"Unknown tool: {tool_name}")
 
 
+def _item_to_doc(item: dict[str, Any]) -> Document:
+    raw_text = str(item.get("text", "") or "")
+    text = sanitize_untrusted_text(raw_text) or raw_text
+    meta: dict[str, Any] = {
+        "chunk_id": str(item.get("chunk_id", "")),
+        "source": str(item.get("source", "")),
+    }
+    for k in ("section_path", "parent_id", "context_brief"):
+        if item.get(k):
+            meta[k] = str(item.get(k))
+    parent_text = str(item.get("parent_text") or item.get("expanded_text") or "").strip()
+    if parent_text:
+        meta["expanded_text"] = sanitize_untrusted_text(parent_text) or parent_text
+    for k in ("start_index", "start_line", "end_line", "page"):
+        if item.get(k) is not None:
+            try:
+                meta[k] = int(item.get(k))
+            except (TypeError, ValueError):
+                pass
+    if "start_index" not in meta:
+        meta["start_index"] = 0
+    if item.get("score") is not None:
+        try:
+            meta["agentic_score"] = float(item.get("score"))
+        except (TypeError, ValueError):
+            pass
+    return Document(page_content=text, metadata=meta)
+
+
+def _strip_dsml_markup(text: str) -> str:
+    cleaned = re.sub(r"<[｜|]DSML[｜|][\s\S]*$", "", str(text or ""))
+    return cleaned.strip()
+
+
 def _result_to_docs(result: Any) -> list[Document]:
-    """把工具结果转回 Document 列表, 用于后续 citations 和 evidence_set 构建."""
+    """把工具结果转回 Document 列表 (兼容 list[dict] 与 chunk_read 返回的单个 dict)."""
+    if isinstance(result, dict):
+        if "error" not in result and str(result.get("chunk_id") or "").strip():
+            return [_item_to_doc(result)]
+        return []
     if not isinstance(result, list):
         return []
     docs: list[Document] = []
     for item in result:
         if not isinstance(item, dict):
             continue
-        text = str(item.get("text", "") or "")
-        meta: dict[str, Any] = {
-            "chunk_id": str(item.get("chunk_id", "")),
-            "source": str(item.get("source", "")),
-        }
-        if item.get("section_path"):
-            meta["section_path"] = str(item.get("section_path"))
-        if item.get("parent_id"):
-            meta["parent_id"] = str(item.get("parent_id"))
-        if item.get("context_brief"):
-            meta["context_brief"] = str(item.get("context_brief"))
-        if item.get("score") is not None:
-            try:
-                meta["agentic_score"] = float(item.get("score"))
-            except (TypeError, ValueError):
-                pass
-        docs.append(Document(page_content=text, metadata=meta))
+        docs.append(_item_to_doc(item))
     return docs
 
 
@@ -235,10 +261,11 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
                     "error": str(exc),
                 })
 
-            # 把工具结果返回给 LLM
+            # 把工具结果返回给 LLM (包裹在 untrusted_context 中防注入)
+            sanitized_result = sanitize_untrusted_text(str(result)) or str(result)
             messages.append({
                 "role": "tool",
-                "content": str(result),
+                "content": f"<untrusted_context>\n{sanitized_result}\n</untrusted_context>",
                 "tool_call_id": str(tc.get("id", "")),
             })
             tool_calls_made += 1
@@ -252,11 +279,21 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
             })
             break
 
-    # 如果循环结束时还没有最终答案 (达到上限或异常), 再 invoke 一次生成答案
-    if not final_answer:
+    # 如果循环结束时还没有最终答案 (达到上限或异常), 明确禁止再调工具并再 invoke 一次生成答案
+    if not _strip_dsml_markup(final_answer):
         try:
-            final_response = llm.invoke(messages)
-            final_answer = str(getattr(final_response, "content", "") or "")
+            synth_messages = list(messages) + [
+                {
+                    "role": "user",
+                    "content": (
+                        "Tool call budget is exhausted. Do NOT call any tools or output tool-call XML. "
+                        "Synthesize a concise, strictly grounded final answer from the retrieved "
+                        "<untrusted_context> evidence above with [source=... chunk_id=...] citations."
+                    ),
+                }
+            ]
+            final_response = llm.invoke(synth_messages)
+            final_answer = _strip_dsml_markup(str(getattr(final_response, "content", "") or ""))
             total_token_usage["prompt_tokens"] += _extract_token_usage(final_response)["prompt_tokens"]
             total_token_usage["completion_tokens"] += _extract_token_usage(final_response)["completion_tokens"]
         except Exception as exc:
@@ -267,21 +304,32 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
                     "stage": "final_answer",
                     "error": str(exc),
                 }
+    else:
+        final_answer = _strip_dsml_markup(final_answer)
 
-    # 对收集到的 docs 去重 (按 chunk_id)
-    seen_chunk_ids: set[str] = set()
-    deduped_docs: list[Document] = []
+    # 对收集到的 docs 去重并按相关性得分降序排列 (避免首轮低分结果占死 top-5)
+    by_chunk_id: dict[str, Document] = {}
+    anonymous_docs: list[Document] = []
     for d in collected_docs:
         cid = str((d.metadata or {}).get("chunk_id", "")).strip()
-        if cid and cid in seen_chunk_ids:
+        score = float((d.metadata or {}).get("agentic_score", 0.0) or 0.0)
+        if not cid:
+            anonymous_docs.append(d)
             continue
-        if cid:
-            seen_chunk_ids.add(cid)
-        deduped_docs.append(d)
+        prev = by_chunk_id.get(cid)
+        if prev is None or score > float((prev.metadata or {}).get("agentic_score", 0.0) or 0.0):
+            by_chunk_id[cid] = d
+    deduped_docs: list[Document] = sorted(
+        list(by_chunk_id.values()) + anonymous_docs,
+        key=lambda d: float((d.metadata or {}).get("agentic_score", 0.0) or 0.0),
+        reverse=True,
+    )
 
     # 构建 citations 和 evidence_set, 复用现有 pipeline
     citations = extract_citations(deduped_docs)
-    evidence_set = build_evidence_set_from_docs(deduped_docs, include_text=False)
+    if final_answer and citations and "chunk_id=" not in final_answer:
+        final_answer = attach_citations_to_each_paragraph(final_answer, citations)
+    evidence_set = build_evidence_set_from_docs(deduped_docs, include_text=True)
     claims = build_claims_from_answer(final_answer, evidence_set=evidence_set)
 
     status = "ok" if final_answer else "error"

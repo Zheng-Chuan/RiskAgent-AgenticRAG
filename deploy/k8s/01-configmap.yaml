@@ -12,9 +12,12 @@ data:
   MILVUS_COLLECTION_NAME: "riskagent_agenticrag"
   MILVUS_INDEX_TYPE: "IVF_FLAT"
   MILVUS_METRIC_TYPE: "COSINE"
-  MILVUS_NLIST: "128"
+  MILVUS_NLIST: "32"
   MILVUS_NPROBE: "16"
   MILVUS_CONSISTENCY_LEVEL: "Bounded"
+
+  # 轻量节点快模型 (query rewrite / revise / JSON 修复), 主合成仍用 Secret 中的 LLM_MODEL
+  LLM_FAST_MODEL: "deepseek-ai/DeepSeek-V4-Flash"
 
   # Redis 配置
   REDIS_HOST: "redis.risk-rag.svc.cluster.local"

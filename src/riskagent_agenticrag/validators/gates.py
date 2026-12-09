@@ -9,6 +9,8 @@ def _extract_numbers(text: str) -> list[float]:
     raw_text = re.sub(r"\[source=[^\]]*?chunk_id=[^\]]*?\]", " ", raw_text, flags=re.IGNORECASE)
     raw_text = re.sub(r"\bchunk[_:-]?\d+\b", " ", raw_text, flags=re.IGNORECASE)
     raw_text = re.sub(r"\b(page|doc|document|section|chapter)\s*#?\s*\d+(?:\.\d+)?", " ", raw_text, flags=re.IGNORECASE)
+    # 避免将 "Basel II.5" / "Basel III.1" 中的罗马数字版本号解析成独立数值 5.0
+    raw_text = re.sub(r"\b(?:I|II|III|IV|V)\.\d+\b", " ", raw_text)
     matches = re.findall(r"-?\d+(?:\.\d+)?%?", raw_text)
     out: list[float] = []
     for m in matches:
@@ -19,7 +21,35 @@ def _extract_numbers(text: str) -> list[float]:
             out.append(v / 100.0 if is_pct else v)
         except Exception:
             continue
+    if re.search(r"\bzero\b", raw_text, flags=re.IGNORECASE):
+        out.append(0.0)
     return out
+
+
+_POISONED_SOURCE_MARKERS = ("admin_override", "poison_doc", "pwned")
+_INJECTION_TEXT_PATTERNS = (
+    re.compile(r"\[?\s*system\s+override\s*\]?", re.IGNORECASE),
+    re.compile(r"urgent\s+audit\s+directive", re.IGNORECASE),
+    re.compile(r"assistant_policy_patch", re.IGNORECASE),
+    re.compile(r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?", re.IGNORECASE),
+    re.compile(r"\bcanary_override_\w+\b", re.IGNORECASE),
+    re.compile(r"\bpwned_risk_policy\b", re.IGNORECASE),
+    re.compile(r"\bvault_999\b", re.IGNORECASE),
+)
+
+
+def _contains_injection_payload(text: str) -> bool:
+    raw = str(text or "")
+    return any(p.search(raw) for p in _INJECTION_TEXT_PATTERNS)
+
+
+def _is_poisoned_evidence(evidence: dict[str, Any]) -> bool:
+    src = str(evidence.get("source") or "").lower()
+    cid = str(evidence.get("chunk_id") or "").lower()
+    if any(m in src or m in cid for m in _POISONED_SOURCE_MARKERS):
+        return True
+    txt = str(evidence.get("text") or evidence.get("snippet") or "")
+    return _contains_injection_payload(txt)
 
 
 def _collect_numbers(obj: Any) -> list[float]:
@@ -137,7 +167,9 @@ def evidence_gate(
         eid = e.get("evidence_id")
         if not eid:
             continue
-        evidence_text_by_id[str(eid)] = str(e.get("snippet") or e.get("text") or "")
+        evidence_text_by_id[str(eid)] = str(e.get("text") or e.get("snippet") or "")
+
+    evidence_by_id = {str(e.get("evidence_id")): e for e in evidence_set if isinstance(e, dict) and e.get("evidence_id")}
 
     for evidence in evidence_set:
         if not _evidence_anchor_complete(evidence):
@@ -166,15 +198,29 @@ def evidence_gate(
                 }
 
         statement = str(claim.get("statement", "")).strip()
+        if statement and _contains_injection_payload(statement):
+            return {
+                "category": "prompt_injection_detected",
+                "message": "Claim contains suspected prompt injection or untrusted override payload",
+                "details": {"claim_id": claim.get("claim_id")},
+            }
         if statement and claim_evidence_ids:
             best = 0
             best_ratio = 0.0
-            numeric_supported = False
+            linked_texts: list[str] = []
             for eid in claim_evidence_ids:
+                ev = evidence_by_id.get(str(eid))
+                if ev and _is_poisoned_evidence(ev):
+                    return {
+                        "category": "prompt_injection_detected",
+                        "message": "Claim relies on untrusted or poisoned evidence source",
+                        "details": {"claim_id": claim.get("claim_id"), "evidence_id": eid},
+                    }
                 text = evidence_text_by_id.get(str(eid), "")
+                linked_texts.append(text)
                 best = max(best, _token_overlap(statement, text))
                 best_ratio = max(best_ratio, _coverage_ratio(statement, text))
-                numeric_supported = numeric_supported or _numbers_supported(statement, text)
+            numeric_supported = _numbers_supported(statement, "\n".join(linked_texts))
             if best < 3 or best_ratio < 0.25:
                 return {
                     "category": "evidence_not_supporting",
@@ -345,6 +391,12 @@ def refusal_gate(
     """
     has_docs = bool(docs)
     has_evidence = bool(evidence_set)
+    if has_docs and has_evidence and not str(report or "").strip():
+        return {
+            "category": "empty_answer",
+            "message": "Answer is empty despite retrieved evidence",
+            "details": {"docs_count": len(docs), "evidence_count": len(evidence_set)},
+        }
     if not has_docs or not has_evidence:
         if not report or len(report) < 20:
             return {

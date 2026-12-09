@@ -193,6 +193,7 @@ class HybridRetriever:
             rr.predict([("probe", "probe document")])
             self._reranker = rr
             self._active_reranker_model = rr.model
+            self._reranker_status = "remote_enabled"
             return True
         except Exception as exc:
             self._reranker_init_errors.append(f"remote: {type(exc).__name__}")

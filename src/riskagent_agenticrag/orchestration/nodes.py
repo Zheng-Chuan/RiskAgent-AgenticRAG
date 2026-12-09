@@ -39,6 +39,19 @@ from riskagent_agenticrag.validators.gates import validate_response
 logger = logging.getLogger(__name__)
 
 
+def _nested_debug_value(debug_stats: dict[str, Any], key: str) -> Any:
+    """递归从 debug_stats 或嵌套 base_debug 中读取诊断字段."""
+    cur: Any = debug_stats
+    for _ in range(4):
+        if not isinstance(cur, dict):
+            break
+        val = cur.get(key)
+        if val not in (None, ""):
+            return val
+        cur = cur.get("base_debug")
+    return None
+
+
 def _extract_doc_score(doc: Any) -> tuple[float, str]:
     """从 Document metadata 提取相关性分数与来源标记.
 
@@ -180,8 +193,11 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
     max_rounds = state["max_rounds"]
     current_round = state.get("current_round", 0)
 
-    # TARG (FR-11): 中等查询不需要 fanout, 只做单次 dense+sparse 检索, 跳过 query variants 融合
-    if bool(state.get("skip_fanout")):
+    # 优先复用 revise_query 已预取的结果, 避免重复检索
+    prefetched = state.pop("_prefetched_docs", None)
+    if isinstance(prefetched, list) and prefetched:
+        docs = prefetched
+    elif bool(state.get("skip_fanout")):
         docs = _invoke_without_fanout(retriever, current_query)
     else:
         docs = retriever.invoke(current_query)
@@ -194,11 +210,12 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
                 _trace_retrieval_diag(state, debug_stats)
                 # 实际生效的 reranker 模型透传到 state, 供最终节点写 retriever_version
                 # (环境变量名在远程 fallback 场景下与实际模型不符, 不能作为唯一来源)
-                active_model = str(debug_stats.get("active_reranker_model") or "").strip()
+                active_model = str(_nested_debug_value(debug_stats, "active_reranker_model") or "").strip()
                 if active_model:
                     state["active_reranker_model"] = active_model
-                if debug_stats.get("reranker_status"):
-                    state["reranker_status"] = str(debug_stats.get("reranker_status"))
+                reranker_status = str(_nested_debug_value(debug_stats, "reranker_status") or "").strip()
+                if reranker_status:
+                    state["reranker_status"] = reranker_status
     except Exception:
         pass  # 检索诊断采集失败不影响主流程
 
@@ -287,12 +304,17 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
         )
         state["decision_log"] = decision_log
 
-    critique_sufficient, improved_query, critique_reason = agentic_primitives.critique_retrieval(question, docs)
-
-    # 收集 token 用量 (critique_retrieval 内部调用了 LLM)
-    token_usage = get_last_token_usage()
-
     next_round = current_round + 1
+    if not self_rag_enabled and next_round < max_rounds:
+        critique_sufficient, improved_query, critique_reason = agentic_primitives.critique_retrieval(question, docs)
+        token_usage = get_last_token_usage()
+    else:
+        # Self-RAG/CRAG 启用时决策完全由确定性 grade_docs_crag 主导;
+        # 或已达末轮保证停止, 跳过无效的 LLM critique_retrieval 调用
+        critique_sufficient = bool(self_sufficient)
+        improved_query = ""
+        critique_reason = str(getattr(g, "reason", "self_rag_deterministic")) if self_rag_enabled else "max_rounds_reached"
+        token_usage = {"prompt_tokens": 0, "completion_tokens": 0}
 
     # CRAG 三档决策 (FR-10): 根据 crag_tier 设置 should_continue 和 failure_reason.
     # - sufficient: 停止循环进入合成
@@ -453,6 +475,7 @@ def node_revise_query(state: AgenticState) -> AgenticState:
             next_query = current_query
             if expanded_docs:
                 state["docs"] = expanded_docs
+                state["_prefetched_docs"] = expanded_docs
             crag_action_taken = "expand_topk"
         except Exception:  # noqa: BLE001
             # 降级失败, 回退到普通 revise
@@ -471,6 +494,7 @@ def node_revise_query(state: AgenticState) -> AgenticState:
             next_query = new_query
             if new_docs:
                 state["docs"] = new_docs
+                state["_prefetched_docs"] = new_docs
             crag_action_taken = "rewrite_and_retrieve"
         except Exception:  # noqa: BLE001
             # 降级失败, 回退到普通 revise

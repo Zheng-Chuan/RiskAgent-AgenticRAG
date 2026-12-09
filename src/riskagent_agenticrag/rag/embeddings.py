@@ -80,6 +80,9 @@ def _build_openai_embeddings() -> Embeddings:
         model=settings.embeddings.model_name,
         api_key=api_key.get_secret_value(),
         base_url=settings.embeddings.base_url,
+        # 关键修复: 关闭 tiktoken 本地预分词, 避免将 OpenAI cl100k_base token ID 数组
+        # 发送给 Qwen3-Embedding-4B 等非 OpenAI 词表模型导致向量损坏
+        check_embedding_ctx_length=False,
     )
 
 

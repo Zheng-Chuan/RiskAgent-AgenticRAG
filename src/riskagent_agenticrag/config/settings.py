@@ -86,7 +86,13 @@ class LLMConfig(BaseSettings):
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     base_url: str = "https://api.siliconflow.cn/v1"
     model: str = "deepseek-ai/DeepSeek-V4-Pro"
+    fast_model: str = ""
     provider: str = "openai_compatible"
+
+    @property
+    def resolved_fast_model(self) -> str:
+        """用于改写/路由/JSON 解析等轻量节点的快模型, 未配置时回退到主模型."""
+        return (self.fast_model or "").strip() or self.model
 
     @property
     def resolved_api_key(self) -> SecretStr:

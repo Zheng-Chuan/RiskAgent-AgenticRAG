@@ -434,10 +434,12 @@ def grade_docs_crag(*, question: str, docs: list[Document]) -> SelfRagRetrievalG
     top_isrel = float(base.top_isrel)
     claim_coverage = float(base.claim_coverage)
 
-    # 三档映射: 先判 irrelevant, 再判 sufficient (高置信), 剩余归 insufficient (边界区 + 低置信)
+    # 三档映射: 先判 irrelevant, 再判 sufficient (高置信或短定义全覆盖), 剩余归 insufficient
     if top_isrel < 0.1 and claim_coverage < 0.15:
         tier = "irrelevant"
-    elif top_isrel >= CRAG_SUFFICIENT_TOP_ISREL and claim_coverage >= 0.3:
+    elif (top_isrel >= CRAG_SUFFICIENT_TOP_ISREL and claim_coverage >= 0.3) or (
+        base.sufficient and claim_coverage >= 0.85 and top_isrel >= 0.45
+    ):
         tier = "sufficient"
     else:
         tier = "insufficient"

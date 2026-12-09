@@ -114,7 +114,7 @@ class _ProxyHybrid:
         self._dense = _ProxyDense(getattr(inner_hybrid, "_dense", None), poisoned_doc)
         inner_bm25 = getattr(inner_hybrid, "_bm25", None)
         self._bm25 = _ProxyBM25(inner_bm25) if inner_bm25 is not None else None
-        self._sparse_docs = ['poisoned_doc'] + list(getattr(inner_hybrid, "_sparse_docs", []) or [])
+        self._sparse_docs = [poisoned_doc] + list(getattr(inner_hybrid, "_sparse_docs", []) or [])
 
     def invoke(self, query: str) -> list[Document]:
         docs = list(self._inner.invoke(query)) if self._inner is not None else []

@@ -311,7 +311,17 @@ def run_part_b_calibration(phase5_samples: list[dict[str, Any]], *, max_workers:
         question = str(s.get("question") or "")
         answer = str(s.get("answer") or "")
         contexts = list(s.get("contexts") or [])[:5]
-        ctx_text = "\n\n".join(f"[{i+1}] {str(c)[:900]}" for i, c in enumerate(contexts))
+        citations_meta = list(s.get("citations") or s.get("evidence_set") or [])
+        formatted_ctx: list[str] = []
+        for i, c in enumerate(contexts):
+            meta_tag = ""
+            if i < len(citations_meta) and isinstance(citations_meta[i], dict):
+                src = str(citations_meta[i].get("source") or "").strip()
+                cid = str(citations_meta[i].get("chunk_id") or "").strip()
+                if src or cid:
+                    meta_tag = f" (source={src} chunk_id={cid})"
+            formatted_ctx.append(f"[{i+1}]{meta_tag} {str(c)[:1100]}")
+        ctx_text = "\n\n".join(formatted_ctx)
 
         prompt = (
             "You are a strict financial risk RAG auditor. Evaluate whether the Answer below is strictly "

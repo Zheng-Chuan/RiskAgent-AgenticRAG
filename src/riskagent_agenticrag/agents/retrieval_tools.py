@@ -99,12 +99,15 @@ def _doc_to_dict(d: Document, score: float | None = None) -> dict[str, Any]:
     }
     if score is not None:
         out["score"] = float(score)
-    if meta.get("section_path"):
-        out["section_path"] = str(meta.get("section_path"))
-    if meta.get("parent_id"):
-        out["parent_id"] = str(meta.get("parent_id"))
-    if meta.get("context_brief"):
-        out["context_brief"] = str(meta.get("context_brief"))
+    for k in ("section_path", "parent_id", "context_brief", "expanded_text"):
+        if meta.get(k):
+            out[k] = str(meta.get(k))
+    for k in ("start_index", "start_line", "end_line", "page"):
+        if meta.get(k) is not None:
+            try:
+                out[k] = int(meta.get(k))
+            except Exception:
+                pass
     return out
 
 

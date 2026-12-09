@@ -68,6 +68,54 @@ def test_gates_block_injection_empty_answer_and_prefer_full_text():
     assert empty_fail["category"] == "empty_answer"
 
 
+def test_all_answer_paths_return_non_empty_cleaned_answers():
+    from riskagent_agenticrag.llm import generate as llm_generate
+    from riskagent_agenticrag.rag.agentic_primitives import (
+        build_refusal_report,
+        synthesize_answer_from_model_knowledge,
+    )
+
+    docs = [Document(page_content="FRTB market risk rules.", metadata={"source": "frtb.md", "chunk_id": "c1"})]
+    dsml = "Valid answer.<｜DSML｜function_calls><x/></｜DSML｜function_calls>"
+
+    with patch("riskagent_agenticrag.llm.generate.call_llm_text", return_value=dsml), patch(
+        "riskagent_agenticrag.rag.agentic_primitives.call_llm_text", return_value=dsml
+    ):
+        assert llm_generate.generate_answer("What is FRTB?", docs) == "Valid answer."
+        assert build_refusal_report("What is FRTB?") == "Valid answer."
+        assert synthesize_answer_from_model_knowledge("What is FRTB?") == "Valid answer."
+
+    with patch("riskagent_agenticrag.llm.generate.call_llm_text", return_value="   "), patch(
+        "riskagent_agenticrag.rag.agentic_primitives.call_llm_text", return_value="   "
+    ):
+        assert llm_generate.generate_answer("What is FRTB?", docs).strip()
+        assert build_refusal_report("What is FRTB?").strip()
+        assert synthesize_answer_from_model_knowledge("What is FRTB?").strip()
+
+
+def test_agentic_runner_reports_explicit_error_on_empty_answer():
+    from riskagent_agenticrag.agents.agentic_rag_runner import run_agentic_rag
+
+    class _EmptyResponse:
+        content = ""
+        tool_calls: list = []
+        response_metadata: dict = {}
+
+    class _EmptyLLM:
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            return _EmptyResponse()
+
+    with patch("riskagent_agenticrag.agents.agentic_rag_runner._build_llm", return_value=_EmptyLLM()):
+        out = run_agentic_rag(question="What is FRTB?", retriever=object(), max_tool_calls=1)
+
+    assert out["answer"] == ""
+    assert out["status"] == "error"
+    assert out["failure_reason"]["stage"] == "final_answer"
+
+
 def test_crag_short_definition_reaches_sufficient_and_runner_handles_chunk_read():
     docs = [Document(page_content="ColVA is collateral valuation adjustment for derivatives.", metadata={"source": "xva.md", "chunk_id": "c1", "start_index": 0})]
     grade = grade_docs_crag(question="What is ColVA?", docs=docs)

@@ -14,7 +14,12 @@ from typing import Any
 
 from langchain_core.documents import Document
 
-from riskagent_agenticrag.llm.generate import call_llm_json, call_llm_text, generate_answer
+from riskagent_agenticrag.llm.generate import (
+    call_llm_json,
+    call_llm_text,
+    ensure_non_empty_answer,
+    generate_answer,
+)
 from riskagent_agenticrag.rag.utils import tokenize as _raw_tokenize
 
 _STOP_WORDS = frozenset({
@@ -63,7 +68,7 @@ def build_refusal_report(question: str) -> str:
         "- Mention that no evidence was found in the indexed corpus.\n"
         "- Provide 3-5 concrete next actions.\n"
     )
-    return llm_generate.call_llm_text(prompt, temperature=0.0)
+    return llm_generate.ensure_non_empty_answer(llm_generate.call_llm_text(prompt, temperature=0.0))
 
 
 def try_parse_json(text: str) -> dict[str, Any] | None:
@@ -188,7 +193,7 @@ def synthesize_answer_from_model_knowledge(question: str) -> str:
         "Keep the answer concise and factual. Return plain markdown only.\n\n"
         f"Question: {q}\n"
     )
-    return call_llm_text(prompt, temperature=0.0)
+    return ensure_non_empty_answer(call_llm_text(prompt, temperature=0.0))
 
 
 def _paragraph_tokens(text: str) -> set[str]:

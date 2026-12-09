@@ -27,7 +27,11 @@ from riskagent_agenticrag.agents.retrieval_tools import (
     structured_lookup,
 )
 from riskagent_agenticrag.config.settings import settings
-from riskagent_agenticrag.llm.generate import _COMPLIANCE_INSTRUCTIONS, sanitize_untrusted_text
+from riskagent_agenticrag.llm.generate import (
+    _COMPLIANCE_INSTRUCTIONS,
+    sanitize_untrusted_text,
+    strip_dsml_markup,
+)
 from riskagent_agenticrag.rag.agentic_primitives import (
     attach_citations_to_each_paragraph,
     build_claims_from_answer,
@@ -138,8 +142,7 @@ def _item_to_doc(item: dict[str, Any]) -> Document:
 
 
 def _strip_dsml_markup(text: str) -> str:
-    cleaned = re.sub(r"<[｜|]DSML[｜|][\s\S]*$", "", str(text or ""))
-    return cleaned.strip()
+    return strip_dsml_markup(text)
 
 
 def _result_to_docs(result: Any) -> list[Document]:
@@ -331,6 +334,10 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
         final_answer = attach_citations_to_each_paragraph(final_answer, citations)
     evidence_set = build_evidence_set_from_docs(deduped_docs, include_text=True)
     claims = build_claims_from_answer(final_answer, evidence_set=evidence_set)
+
+    if not final_answer and failure_reason is None:
+        # 显式报错: 合成后仍为空, 不再用空答案静默通过
+        failure_reason = {"stage": "final_answer", "error": "empty answer after synthesis"}
 
     status = "ok" if final_answer else "error"
 

@@ -191,3 +191,99 @@ def test_visualize_graph_mermaid_returns_string():
     mermaid = visualize_graph_mermaid()
     assert isinstance(mermaid, str)
     assert len(mermaid) > 10
+
+
+# ---------------------------------------------------------------------------
+# wave1 state key: 预取复用 + 实际生效精排模型遥测
+# ---------------------------------------------------------------------------
+
+
+def test_prefetched_docs_reused_and_active_reranker_model_reported():
+    """revise_query 预取的结果必须被下一轮复用, 且 retriever_version 记录真实精排模型."""
+    from unittest.mock import MagicMock
+
+    from langchain_core.documents import Document
+
+    from riskagent_agenticrag.orchestration.langgraph_runner import run_langgraph_agentic_chat
+    from riskagent_agenticrag.rag.query_router import QueryComplexity
+
+    round1_doc = Document(
+        page_content="FRTB overview",
+        metadata={"source": "corpus/a.md", "chunk_id": "c1", "start_index": 0},
+    )
+    prefetched_doc = Document(
+        page_content="FRTB delta detail",
+        metadata={"source": "corpus/b.md", "chunk_id": "c2", "start_index": 0},
+    )
+
+    class _FakeRetriever:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def invoke(self, query):
+            self.calls.append(str(query))
+            return [prefetched_doc] if len(self.calls) > 1 else [round1_doc]
+
+        def debug_stats(self):
+            return {
+                "active_reranker_model": "BAAI/bge-reranker-v2-m3",
+                "reranker_status": "enabled",
+            }
+
+    retriever = _FakeRetriever()
+
+    with patch("riskagent_agenticrag.orchestration.nodes.assess_query_complexity") as mock_qc, patch(
+        "riskagent_agenticrag.orchestration.nodes.grade_docs_crag"
+    ) as mock_grade, patch(
+        "riskagent_agenticrag.orchestration.nodes.extract_structured_request", return_value=None
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.agentic_primitives.synthesize_answer",
+        return_value="answer",
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.agentic_primitives.attach_citations_to_each_paragraph",
+        return_value="answer",
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.agentic_primitives.build_evidence_set_from_docs",
+        return_value=[],
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.agentic_primitives.build_claims_from_answer",
+        return_value=[],
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.validate_response", return_value=None
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.should_require_numeric_backing", return_value=False
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.grade_generation",
+        return_value={"ok": True, "message": "", "category": ""},
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.save_artifact", return_value="/tmp/art.json"
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.save_trace", return_value=""
+    ), patch(
+        "riskagent_agenticrag.orchestration.nodes.cleanup_traces", return_value=0
+    ), patch(
+        "riskagent_agenticrag.rag.agentic_primitives.revise_query", return_value="revised query"
+    ):
+        mock_qc.return_value = QueryComplexity(
+            level="moderate",
+            needs_retrieval=True,
+            needs_rewrite=False,
+            needs_fanout=False,
+            confidence=0.7,
+            reason="moderate",
+        )
+        mock_grade.return_value = MagicMock(
+            sufficient=False,
+            reason="insufficient",
+            top_isrel=0.2,
+            avg_isrel=0.1,
+            crag_tier="insufficient",
+            grades=[],
+        )
+        result = run_langgraph_agentic_chat("What is FRTB delta?", retriever, max_rounds=2)
+
+    # 第一轮检索 + revise_query 预取各一次; 第二轮复用预取结果, 不得再检索
+    assert retriever.calls == ["What is FRTB delta?", "revised query"]
+    assert {d.metadata["chunk_id"] for d in result["docs"]} == {"c1", "c2"}
+    assert result["debug"]["retriever_version"]["reranker_model"] == "BAAI/bge-reranker-v2-m3"
+    assert result["debug"]["retriever_version"]["reranker_status"] == "enabled"

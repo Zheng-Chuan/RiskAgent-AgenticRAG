@@ -26,6 +26,11 @@ class AgenticState(TypedDict, total=False):
     # TARG (FR-11): 查询复杂性评估结果与是否跳过 fanout 的标记
     query_complexity: dict[str, Any]
     skip_fanout: bool
+    # wave1: revise_query 预取结果复用 + 实际生效的精排模型遥测.
+    # 未在 schema 声明的 key 会被 LangGraph 丢弃, 导致预取复用与 reranker 遥测全部失效.
+    _prefetched_docs: list[Any]
+    active_reranker_model: str
+    reranker_status: str
 
     answer: str
     citations: list[dict[str, str]]

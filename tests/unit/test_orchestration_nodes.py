@@ -116,7 +116,11 @@ def test_node_retrieve_and_critique_insufficient_continues(mock_critique, mock_g
     result = node_retrieve_and_critique(state)
 
     assert result["should_continue"] is True
-    assert result["improved_query"] == "try broader terms"
+    # CRAG insufficient 档的决策已经是"继续检索", 且 node_revise_query 走
+    # rewrite_and_retrieve (不使用 improved_query), 因此不再调用 LLM critique 省一次调用.
+    assert result["improved_query"] == ""
+    assert result["failure_reason"]["action"] == "rewrite_and_retrieve"
+    mock_critique.assert_not_called()
 
 
 @pytest.mark.unit
@@ -164,6 +168,8 @@ def test_node_retrieve_and_critique_disagreement_prefers_continue_when_self_rag_
     result = node_retrieve_and_critique(state)
 
     assert result["should_continue"] is True
+    # CRAG 已判定不足, LLM 评审说足够也无法改变决策 -> 不调用
+    mock_critique.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

@@ -305,40 +305,52 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
         state["decision_log"] = decision_log
 
     next_round = current_round + 1
-    if not self_rag_enabled and next_round < max_rounds:
+    can_continue = next_round < max_rounds
+    critique_sufficient = False
+    improved_query = ""
+    token_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+
+    if not self_rag_enabled:
+        if can_continue:
+            critique_sufficient, improved_query, critique_reason = agentic_primitives.critique_retrieval(question, docs)
+            token_usage = get_last_token_usage()
+        else:
+            critique_reason = "max_rounds_reached"
+    elif self_sufficient and can_continue:
+        # 只有评审结果能改变决策时才调用 LLM: CRAG 判定 sufficient 时默认停止,
+        # 评审若认为不足则继续检索 (revise_query 走 plain_revise 使用 improved_query).
         critique_sufficient, improved_query, critique_reason = agentic_primitives.critique_retrieval(question, docs)
         token_usage = get_last_token_usage()
     else:
-        # Self-RAG/CRAG 启用时决策完全由确定性 grade_docs_crag 主导;
-        # 或已达末轮保证停止, 跳过无效的 LLM critique_retrieval 调用
+        # CRAG 判定 insufficient / irrelevant 时决策已是"继续检索", 且 revise_query
+        # 走 rewrite_and_retrieve / expand_topk 而不使用 improved_query,
+        # 评审结果无法改变任何决策, 因此跳过以省掉一次 LLM 调用.
         critique_sufficient = bool(self_sufficient)
-        improved_query = ""
-        critique_reason = str(getattr(g, "reason", "self_rag_deterministic")) if self_rag_enabled else "max_rounds_reached"
-        token_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        critique_reason = str(getattr(g, "reason", "self_rag_deterministic"))
 
     # CRAG 三档决策 (FR-10): 根据 crag_tier 设置 should_continue 和 failure_reason.
-    # - sufficient: 停止循环进入合成
+    # - sufficient: 停止循环进入合成 (LLM 评审认为不足时继续)
     # - insufficient: 触发重写查询再检索 (rewrite_and_retrieve)
     # - irrelevant: 触发扩大 top_k 降级 (expand_topk)
     # self_rag 关闭时保持原有二档逻辑 (仅用 LLM critique), 不设置 CRAG failure_reason.
     crag_failure_reason: dict[str, Any] | None = None
     if self_rag_enabled:
         crag_tier = str(getattr(g, "crag_tier", "sufficient"))
-        if crag_tier == "sufficient":
-            # sufficient 档: 停止循环进入合成 (CRAG 判定优先于 LLM critique)
-            should_continue = False
+        if self_sufficient:
+            # sufficient 档: 默认停止; LLM 评审认为不足时继续检索
+            should_continue = can_continue and not critique_sufficient
         elif crag_tier == "irrelevant":
             # irrelevant 档: 扩大 top_k 放宽过滤, 仍受 max_rounds 约束避免死循环
-            should_continue = (next_round < max_rounds)
+            should_continue = can_continue
             crag_failure_reason = {"reason": "crag_irrelevant", "action": "expand_topk"}
         else:
             # insufficient 档: 重写查询再检索, 仍受 max_rounds 约束
-            should_continue = (next_round < max_rounds)
+            should_continue = can_continue
             crag_failure_reason = {"reason": "crag_insufficient", "action": "rewrite_and_retrieve"}
     else:
         # self_rag 关闭: 保持原有二档逻辑
         retrieval_sufficient = bool(critique_sufficient)
-        should_continue = (not retrieval_sufficient) and (next_round < max_rounds)
+        should_continue = (not retrieval_sufficient) and can_continue
 
     # SEAL-RAG (RFC-001 FR-12): 固定容量证据集, 新证据替换最弱的, 抑制 context dilution.
     # 每轮检索的 docs 不再直接覆盖 state["docs"], 而是合并进 budget, 跨轮次保留高分证据.
@@ -460,6 +472,7 @@ def node_revise_query(state: AgenticState) -> AgenticState:
 
     next_query = improved_query or question
     crag_action_taken = "plain_revise"  # 记录实际执行的 action, 便于 decision_log 追溯
+    token_usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
 
     if action == "expand_topk" and retriever is not None:
         # irrelevant 档降级: 扩大 top_k 重新检索
@@ -492,6 +505,8 @@ def node_revise_query(state: AgenticState) -> AgenticState:
                 docs_count=len(state.get("docs") or []),
             )
             next_query = new_query
+            # rewrite_and_retrieve 内部调用了 LLM 改写查询, 采集真实用量避免 total_token_usage 漏算
+            token_usage = get_last_token_usage()
             if new_docs:
                 state["docs"] = new_docs
                 state["_prefetched_docs"] = new_docs
@@ -513,7 +528,13 @@ def node_revise_query(state: AgenticState) -> AgenticState:
     })
     state["decision_log"] = decision_log
 
-    _trace_node_end(state, "revise_query", start_ms, {"next_query": next_query, "crag_action": crag_action_taken})
+    _trace_node_end(
+        state,
+        "revise_query",
+        start_ms,
+        {"next_query": next_query, "crag_action": crag_action_taken},
+        token_usage=token_usage,
+    )
     return state
 
 

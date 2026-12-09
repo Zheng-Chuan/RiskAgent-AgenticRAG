@@ -27,7 +27,7 @@ from riskagent_agenticrag.rag.advanced_index import (
 )
 from riskagent_agenticrag.rag.embeddings import build_embeddings
 from riskagent_agenticrag.rag.ingestion import build_parent_documents, split_documents
-from riskagent_agenticrag.rag.source_loader import load_sources
+from riskagent_agenticrag.rag.source_loader import load_sources, resolve_source_path
 from riskagent_agenticrag.rag.sparse_index import SPARSE_CORPUS_FILENAME
 from riskagent_agenticrag.rag.utils import embedding_texts as _embedding_texts
 
@@ -286,14 +286,13 @@ def incremental_index(
     persist_dir = Path(persist_dir)
     sources = load_sources(corpus_dir)
 
-    selected: list[str] = []
     if include_paths:
         wanted = {str(Path(p).absolute()) for p in include_paths}
-        for d in sources:
-            src = str((d.metadata or {}).get("source", ""))
-            if src and str(Path(src).absolute()) in wanted:
-                selected.append(src)
-        sources = [d for d in sources if str((d.metadata or {}).get("source", "")) in selected]
+        sources = [
+            d
+            for d in sources
+            if str(resolve_source_path(str((d.metadata or {}).get("source", "")), corpus_dir).absolute()) in wanted
+        ]
 
     embeddings = build_embeddings()
     dim = len(embeddings.embed_query("dim_probe"))
@@ -335,7 +334,7 @@ def incremental_index(
         per_source_docs[src].append(d)
 
     for src, docs in per_source_docs.items():
-        p = Path(src)
+        p = resolve_source_path(src, corpus_dir)
         digest = _file_sha1(p) if p.exists() else ""
         prev = src_map.get(src) if isinstance(src_map, dict) else None
         if (not schema_changed) and isinstance(prev, dict) and str(prev.get("sha1", "")) == digest and digest:

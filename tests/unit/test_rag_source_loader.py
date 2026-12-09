@@ -24,7 +24,7 @@ class TestLoadMarkdown:
         docs = load_sources(tmp_path)
         assert len(docs) == 1
         assert "FRTB" in docs[0].page_content
-        assert docs[0].metadata["source"] == str(md_file)
+        assert docs[0].metadata["source"] == "corpus/test.md"
         assert docs[0].metadata["file_type"] == "md"
 
     def test_skips_readme_md(self, tmp_path):
@@ -69,8 +69,8 @@ class TestLoadMultipleFiles:
         docs = load_sources(tmp_path)
         assert len(docs) == 3
         sources = {d.metadata["source"] for d in docs}
-        assert str(tmp_path / "a.md") in sources
-        assert str(sub / "c.md") in sources
+        assert "corpus/a.md" in sources
+        assert "corpus/subdir/c.md" in sources
 
     def test_sorted_loading_order(self, tmp_path):
         """Files should be loaded in sorted order."""
@@ -82,6 +82,62 @@ class TestLoadMultipleFiles:
         # Sorted means a_file before z_file
         assert "a_file.md" in sources[0]
         assert "z_file.md" in sources[1]
+
+
+# ---------------------------------------------------------------------------
+# 规范化 source: chunk_id 不依赖语料目录的绝对路径
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestCanonicalSource:
+    """source 必须规范化为 corpus/<相对路径>, 使 chunk_id 与部署路径无关."""
+
+    def test_source_is_relative_to_corpus_dir(self, tmp_path):
+        (tmp_path / "a.md").write_text("# A\n\nContent A.\n", encoding="utf-8")
+        sub = tmp_path / "sub"
+        sub.mkdir()
+        (sub / "b.md").write_text("# B\n\nContent B.\n", encoding="utf-8")
+
+        docs = load_sources(tmp_path)
+        assert {d.metadata["source"] for d in docs} == {"corpus/a.md", "corpus/sub/b.md"}
+
+    def test_chunk_ids_identical_for_relative_and_absolute_corpus_dir(self, tmp_path, monkeypatch):
+        from riskagent_agenticrag.rag.ingestion import split_documents
+
+        corpus = tmp_path / "corpus"
+        (corpus / "sub").mkdir(parents=True)
+        (corpus / "a.md").write_text(
+            "# A\n\nFRTB market risk capital framework.\n\n## Detail\nDelta risk charge details.\n",
+            encoding="utf-8",
+        )
+        (corpus / "sub" / "b.md").write_text("# B\n\nCVA capital charge overview.\n", encoding="utf-8")
+
+        absolute_chunks = split_documents(load_sources(corpus), use_llm_chunking=False)
+
+        monkeypatch.chdir(tmp_path)
+        relative_chunks = split_documents(load_sources(pathlib.Path("corpus")), use_llm_chunking=False)
+
+        assert [c.metadata["chunk_id"] for c in absolute_chunks] == [
+            c.metadata["chunk_id"] for c in relative_chunks
+        ]
+        assert {c.metadata["source"] for c in absolute_chunks} == {"corpus/a.md", "corpus/sub/b.md"}
+
+    def test_legacy_absolute_source_is_canonicalized(self):
+        from riskagent_agenticrag.rag.ingestion import split_documents
+        from langchain_core.documents import Document
+
+        md = "# Title\n\nFRTB capital framework overview.\n"
+        legacy = [Document(page_content=md, metadata={"source": "/app/corpus/legacy.md", "file_type": "md", "_source_text": md})]
+        canonical = [Document(page_content=md, metadata={"source": "corpus/legacy.md", "file_type": "md", "_source_text": md})]
+
+        legacy_chunks = split_documents(legacy, use_llm_chunking=False)
+        canonical_chunks = split_documents(canonical, use_llm_chunking=False)
+
+        assert [c.metadata["chunk_id"] for c in legacy_chunks] == [
+            c.metadata["chunk_id"] for c in canonical_chunks
+        ]
+        assert all(c.metadata["source"] == "corpus/legacy.md" for c in legacy_chunks)
 
 
 # ---------------------------------------------------------------------------

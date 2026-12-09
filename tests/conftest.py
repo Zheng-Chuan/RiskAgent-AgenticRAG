@@ -37,6 +37,20 @@ def ensure_src_on_path() -> None:
     """兼容旧测试文件中的显式调用, 实际路径已在模块级别设置."""
 
 
+def pytest_collection_modifyitems(config, items):
+    """需要真实 LLM API key 的测试默认跳过.
+
+    这类测试在有 key 时会真实计费, 无 key 时直接失败; 只有显式设置
+    RISKAGENT_RUN_LLM_KEY_TESTS=1 才运行, CI 永远不设置.
+    """
+    if os.getenv("RISKAGENT_RUN_LLM_KEY_TESTS", "").strip().lower() in {"1", "true", "yes"}:
+        return
+    skip = pytest.mark.skip(reason="requires real LLM API key; set RISKAGENT_RUN_LLM_KEY_TESTS=1 to run")
+    for item in items:
+        if "requires_llm_key" in item.keywords:
+            item.add_marker(skip)
+
+
 import shutil
 from pathlib import Path
 from unittest.mock import patch

@@ -78,6 +78,7 @@ markers = [
     "unit: isolated unit tests (no external deps)",
     "benchmark: performance benchmark tests (requires pytest-benchmark)",
     "requires_hf: tests requiring HuggingFace embedding models",
+    "requires_llm_key: tests requiring a real LLM API key (skipped unless RISKAGENT_RUN_LLM_KEY_TESTS=1)",
 ]
 filterwarnings = [
     "error",

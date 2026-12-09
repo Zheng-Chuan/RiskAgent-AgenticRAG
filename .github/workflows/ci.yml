@@ -31,13 +31,13 @@ jobs:
           HF_DATASETS_OFFLINE: "1"
           EMBEDDINGS_PROVIDER: "hash"
           RISKAGENT_ENABLE_LLM_APPEAL: "false"
+          # 需要真实 LLM key 的测试默认跳过, 避免在 CI 上计费或失败
+          RISKAGENT_RUN_LLM_KEY_TESTS: "0"
         run: |
           python -m pytest \
+            tests/unit \
             tests/test_pdf_and_chunking.py \
             tests/test_evaluation_run.py \
-            tests/unit/test_api_server.py \
-            tests/unit/test_milvus_store.py \
-            tests/unit/test_indirect_injection_eval.py \
             -v
       - name: release acceptance
         env:

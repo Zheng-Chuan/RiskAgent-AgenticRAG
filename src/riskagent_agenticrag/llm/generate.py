@@ -64,6 +64,26 @@ _PROMPT_INJECTION_LINE_PATTERNS = (
 
 _system_prompt_local = threading.local()
 
+# 模型偶发把 DSML tool-call 标记泄漏进正文, 需要在所有答案路径统一清理.
+_DSML_MARKUP_RE = re.compile(r"<[｜|]DSML[｜|][\s\S]*$")
+
+# LLM 返回空内容时的确定性兜底 (含拒答关键词与 next actions, 满足 refusal gate 的非空要求).
+_EMPTY_ANSWER_FALLBACK = (
+    "I do not know based on the currently retrieved context because the retrieved snippets "
+    "do not contain sufficient grounded details. Next actions: add or re-index source documents "
+    "covering this topic and retry."
+)
+
+
+def strip_dsml_markup(text: str) -> str:
+    """移除模型输出尾部泄漏的 DSML tool-call 标记."""
+    return _DSML_MARKUP_RE.sub("", str(text or "")).strip()
+
+
+def ensure_non_empty_answer(text: str) -> str:
+    """清理 DSML 标记并保证答案非空 (空则回退到确定性拒答文本)."""
+    return strip_dsml_markup(text) or _EMPTY_ANSWER_FALLBACK
+
 
 def sanitize_untrusted_text(text: str) -> str:
     """清除检索文本中的指令注入载荷并转义边界标签."""
@@ -364,11 +384,14 @@ def call_llm_text(
     temperature: float = 0.0,
     priority: str = "default",
     estimated_tokens: int | None = None,
+    max_tokens: int = 4096,
+    use_fast_model: bool = False,
 ) -> str:
-    """使用默认模型调用 LLM, 返回文本."""
+    """使用默认模型调用 LLM, 返回文本 (use_fast_model=True 时走快模型)."""
     return _call_llm_core(
-        prompt, temperature=temperature,
+        prompt, temperature=temperature, max_tokens=max_tokens,
         priority=priority, estimated_tokens=estimated_tokens,
+        use_fast_model=use_fast_model,
     )
 
 
@@ -380,7 +403,7 @@ def call_llm_json(
     estimated_tokens: int | None = None,
 ) -> dict[str, Any]:
     """使用快模型 (未配置则主模型) 调用 LLM, 返回 JSON dict."""
-    text = _call_llm_core(
+    text = call_llm_text(
         prompt,
         temperature=temperature,
         max_tokens=1024,
@@ -397,7 +420,7 @@ def call_llm_json(
             "Return JSON only with no explanation, no markdown fences, and no extra text.\n\n"
             f"Original output:\n{text}\n"
         )
-        repaired_text = _call_llm_core(
+        repaired_text = call_llm_text(
             repair_prompt,
             temperature=0.0,
             max_tokens=1024,
@@ -552,17 +575,11 @@ def generate_answer(question: str, docs: list[Document]) -> str:
         answer = call_llm_text(prompt, temperature=0.0)
     finally:
         _system_prompt_local.value = prev_sys
-    cleaned = _sanitize_answer_for_grounding(answer)
+    raw = strip_dsml_markup(answer)
+    cleaned = _sanitize_answer_for_grounding(raw)
     if cleaned:
         return cleaned
-    raw = str(answer or "").strip()
-    if raw:
-        return raw
-    return (
-        "I do not know based on the currently retrieved context because the retrieved snippets "
-        "do not contain sufficient grounded details. Next actions: add or re-index source documents "
-        "covering this topic and retry."
-    )
+    return raw or _EMPTY_ANSWER_FALLBACK
 
 
 # ---------------------------------------------------------------------------

@@ -21,6 +21,25 @@ import re
 
 from langchain_core.documents import Document
 
+# 规范化 source 前缀: chunk_id 与 source 元数据都只依赖 "corpus/<相对语料目录的 POSIX 路径>",
+# 不依赖容器内绝对路径 (/app/corpus/...), 否则换部署路径就会让全部 chunk_id 漂移.
+CANONICAL_SOURCE_PREFIX = "corpus"
+
+
+def canonical_source(path: pathlib.Path, sources_dir: pathlib.Path) -> str:
+    """把语料文件路径规范化为与部署路径无关的 source 字符串."""
+    rel = pathlib.Path(path).resolve().relative_to(pathlib.Path(sources_dir).resolve())
+    return f"{CANONICAL_SOURCE_PREFIX}/{rel.as_posix()}"
+
+
+def resolve_source_path(source: str, sources_dir: pathlib.Path) -> pathlib.Path:
+    """canonical_source 的逆运算: 把 source 还原成真实文件路径 (非规范 source 原样返回)."""
+    raw = str(source or "")
+    prefix = f"{CANONICAL_SOURCE_PREFIX}/"
+    if raw.startswith(prefix):
+        return pathlib.Path(sources_dir) / raw[len(prefix):]
+    return pathlib.Path(raw)
+
 
 def _pdf_tables_enabled() -> bool:
     """PDF 表格感知解析开关 (RFC-006 C1), 默认开启, 可用 RISKAGENT_PDF_TABLES=false 关闭."""
@@ -395,6 +414,11 @@ def load_sources(sources_dir: pathlib.Path) -> list[Document]:
         if suffix in supported_extensions:
             try:
                 loaded_docs = supported_extensions[suffix](path)
+                canonical = canonical_source(path, sources_dir)
+                for doc in loaded_docs:
+                    meta = dict(doc.metadata or {})
+                    meta["source"] = canonical
+                    doc.metadata = meta
                 docs.extend(loaded_docs)
             except Exception as e:
                 # Log error but continue processing other files

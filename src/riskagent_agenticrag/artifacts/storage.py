@@ -120,7 +120,7 @@ def list_artifacts(artifacts_dir: str = ".artifacts") -> list[str]:
 
     files = sorted(
         artifacts_path.glob("*.json"),
-        key=lambda p: p.stat().st_mtime,
+        key=lambda p: (p.stat().st_mtime, p.name),
         reverse=True,
     )
     return [str(f) for f in files]

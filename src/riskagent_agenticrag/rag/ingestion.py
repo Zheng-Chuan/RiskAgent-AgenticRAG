@@ -113,6 +113,33 @@ def _stable_parent_id(*, source: str, section_path: str, start_char: int, page: 
     return hashlib.sha1(material).hexdigest()[:12]
 
 
+def compute_chunk_id(*, source: str, start_index: int, text: str) -> str:
+    """chunk_id = 文件名:sha1(f"{source}:{start_index}:{text}")[:12]; source 为空时只返回 digest."""
+    material = f"{source}:{int(start_index)}:{text}".encode()
+    digest = hashlib.sha1(material).hexdigest()[:12]
+    if source:
+        return f"{pathlib.Path(source).name}:{digest}"
+    return digest
+
+
+def canonicalize_source(source: str) -> str:
+    """把遗留的绝对路径 source 收敛为 "corpus/<相对路径>".
+
+    load_sources 已直接产出规范 source; 这里是给历史绝对路径 (如 /app/corpus/x.md) 兜底,
+    保证 chunk_id / parent_id / source 元数据都不依赖部署路径.
+    """
+    raw = str(source or "").strip()
+    if not raw:
+        return ""
+    parts = pathlib.PurePosixPath(raw.replace("\\", "/")).parts
+    if "corpus" in parts:
+        idx = parts.index("corpus")
+        tail = [p for p in parts[idx + 1:] if p not in ("", ".")]
+        if tail:
+            return "corpus/" + "/".join(tail)
+    return raw
+
+
 # ---------------------------------------------------------------------------
 # build_parent_documents
 # ---------------------------------------------------------------------------
@@ -122,7 +149,7 @@ def build_parent_documents(docs: list[Document]) -> list[Document]:
     parents: list[Document] = []
     for d in docs:
         meta = dict(d.metadata or {})
-        source = str(meta.get("source", ""))
+        source = canonicalize_source(meta.get("source", ""))
         file_type = str(meta.get("file_type", "")).lower().strip()
         page = int(meta.get("page") or 0)
         content = d.page_content or ""
@@ -223,7 +250,7 @@ def split_documents(
     enriched_docs: list[Document] = []
     for d in docs:
         meta = dict(d.metadata or {})
-        source = str(meta.get("source", ""))
+        source = canonicalize_source(meta.get("source", ""))
         file_type = str(meta.get("file_type", "")).lower().strip()
         content = d.page_content or ""
 
@@ -316,7 +343,8 @@ def _enrich_chunk_metadata(chunks: list[Document]) -> None:
     for i, c in enumerate(chunks):
         c.metadata = dict(c.metadata or {})
 
-        source = str(c.metadata.get("source", ""))
+        source = canonicalize_source(c.metadata.get("source", ""))
+        c.metadata["source"] = source
         c.metadata.setdefault("file_type", "")
         c.metadata.setdefault("parent_id", "")
 
@@ -346,14 +374,12 @@ def _enrich_chunk_metadata(chunks: list[Document]) -> None:
             )
             c.metadata["parent_id"] = parent_id
 
-        material = f"{source}:{start_index}:{c.page_content}".encode()
-        digest = hashlib.sha1(material).hexdigest()[:12]
-
         c.metadata["chunk_index"] = i
-        if source:
-            c.metadata["chunk_id"] = f"{pathlib.Path(source).name}:{digest}"
-        else:
-            c.metadata["chunk_id"] = digest
+        c.metadata["chunk_id"] = compute_chunk_id(
+            source=source,
+            start_index=start_index,
+            text=c.page_content,
+        )
 
         file_type = str(c.metadata.get("file_type", "")).lower().strip()
         if source.lower().endswith(".md") or file_type == "md":

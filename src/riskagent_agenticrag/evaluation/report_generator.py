@@ -55,18 +55,24 @@ def generate_markdown_report(
 
     samples = report_data.get("samples", [])
     total = len(samples)
-    passed = sum(1 for s in samples if s.get("passed", False))
+    # 门禁通过率与"答案非空 + 至少一条合法引用"分开报告: 后者与门禁无关, 不能当作通过率.
+    passed = sum(1 for s in samples if s.get("gate_passed", False))
     failed = total - passed
+    answer_present = sum(1 for s in samples if s.get("answer_present_with_valid_citation", False))
 
     lines.append("| Metric | Value |")
     lines.append("|--------|-------|")
     lines.append(f"| Total Samples | {total} |")
     if total > 0:
-        lines.append(f"| Passed | {passed} ({passed/total*100:.1f}%) |")
-        lines.append(f"| Failed | {failed} ({failed/total*100:.1f}%) |")
+        lines.append(f"| Gate Passed | {passed} ({passed/total*100:.1f}%) |")
+        lines.append(f"| Gate Blocked | {failed} ({failed/total*100:.1f}%) |")
+        lines.append(
+            f"| Answer Present + Valid Citation | {answer_present} ({answer_present/total*100:.1f}%) |"
+        )
     else:
-        lines.append("| Passed | 0 (0%) |")
-        lines.append("| Failed | 0 (0%) |")
+        lines.append("| Gate Passed | 0 (0%) |")
+        lines.append("| Gate Blocked | 0 (0%) |")
+        lines.append("| Answer Present + Valid Citation | 0 (0%) |")
     lines.append("")
 
     # RAGAS 指标概览
@@ -174,10 +180,12 @@ def generate_markdown_report(
             lines.append(f"**Question:** {sample.get('question', 'N/A')}")
             lines.append("")
 
-            # 状态
-            passed = sample.get("passed", False)
-            status_icon = "✅" if passed else "❌"
-            lines.append(f"**Status:** {status_icon} {'PASS' if passed else 'FAIL'}")
+            # 状态: 门禁结果与"答案非空 + 合法引用"分别展示
+            gate_passed = sample.get("gate_passed", False)
+            answer_present = sample.get("answer_present_with_valid_citation", False)
+            status_icon = "✅" if gate_passed else "❌"
+            lines.append(f"**Gate Status:** {status_icon} {'PASS' if gate_passed else 'BLOCKED'}")
+            lines.append(f"**Answer Present + Valid Citation:** {'yes' if answer_present else 'no'}")
             lines.append("")
 
             # 答案摘要

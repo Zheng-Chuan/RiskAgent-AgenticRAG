@@ -23,6 +23,7 @@ import logging
 import subprocess
 import time
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ from riskagent_agenticrag.evaluation.advanced_metrics import (
     compute_gate_metrics,
     compute_reliability_cost_metrics,
     compute_retrieval_metrics,
+    per_sample_retrieval_metrics,
 )
 from riskagent_agenticrag.evaluation.answer_eval import build_answer_eval
 from riskagent_agenticrag.evaluation.citation_precision import try_compute_citation_precision
@@ -341,8 +343,10 @@ def run_evaluation(
 
     ckpt_env = str(os.getenv("EVAL_CHECKPOINT_PATH", "") or "").strip()
     ckpt_path = Path(ckpt_env) if ckpt_env else None
+    process_id = uuid.uuid4().hex[:12]
     samples: list[dict[str, Any]] = []
     seen_qids: set[str] = set()
+    fresh_samples = 0
     if ckpt_path is not None and ckpt_path.exists():
         for raw_ln in ckpt_path.read_text(encoding="utf-8").splitlines():
             raw_ln = raw_ln.strip()
@@ -448,7 +452,12 @@ def run_evaluation(
                 "answer_len": len(answer),
                 "citation_count": len(citations),
                 "valid_citation_count": len(valid),
-                "passed": bool(answer.strip()) and bool(valid),
+                # 旧 "passed" 只表示"答案非空 + 至少一条合法引用", 与门禁无关, 改名避免误读;
+                # 基于门禁的通过率见 gate_passed / metrics.gate_pass_rate.
+                "answer_present_with_valid_citation": bool(answer.strip()) and bool(valid),
+                "gate_passed": str(out.get("status") or "") == "ok",
+                "eval_process_id": process_id,
+                "token_usage": out.get("total_token_usage") or None,
                 "citations": citations,
                 "contexts": contexts,
                 "retrieved_docs": retrieved_docs,
@@ -462,6 +471,7 @@ def run_evaluation(
                 "seal_replacements": seal_replacements,
             }
         )
+        fresh_samples += 1
         if ckpt_path is not None:
             ckpt_path.parent.mkdir(parents=True, exist_ok=True)
             with ckpt_path.open("a", encoding="utf-8") as _fh:
@@ -605,6 +615,29 @@ def run_evaluation(
         },
         "samples": samples,
     }
+    total_samples = max(1, len(samples))
+    report["metrics"]["answer_present_with_valid_citation_rate"] = (
+        sum(1 for s in samples if bool(s.get("answer_present_with_valid_citation"))) / float(total_samples)
+    )
+    report["metrics"]["gate_pass_rate"] = (
+        sum(1 for s in samples if bool(s.get("gate_passed"))) / float(total_samples)
+    )
+
+    # checkpoint 续跑会混入其他进程的数据 (inputs 与 samples 可能不一致), 显式标记.
+    resumed_samples = len(samples) - fresh_samples
+    process_ids = sorted({str(s.get("eval_process_id") or "") for s in samples if s.get("eval_process_id")})
+    report["inputs"]["checkpoint"] = {
+        "path": str(ckpt_path) if ckpt_path is not None else "",
+        "resumed_samples": int(resumed_samples),
+        "fresh_samples": int(fresh_samples),
+        "process_ids": process_ids,
+        "mixed_processes": bool(len(process_ids) > 1 or (resumed_samples > 0 and fresh_samples > 0)),
+    }
+    if report["inputs"]["checkpoint"]["mixed_processes"]:
+        report["inputs"]["checkpoint"]["warning"] = (
+            "samples merged from multiple evaluation processes; inputs (e.g. reranker) may not match all samples"
+        )
+
     report["answer_eval"] = answer_eval
     report["citation_precision"] = citation_precision_result
     if answer_eval.get("ok") and isinstance(answer_eval.get("metrics"), dict):
@@ -667,6 +700,11 @@ def run_evaluation(
     if flags["retrieval"]:
         _debug_emit("C", "retrieval_metrics_start", data={"ks": retrieval_ks})
         retrieval = compute_retrieval_metrics(samples=samples, ks=retrieval_ks)
+        # 逐题记录检索指标 (含 dense/sparse 来源命中), 便于报告按题核对
+        for sample, row in zip(
+            samples, per_sample_retrieval_metrics(samples=samples, ks=retrieval_ks), strict=False
+        ):
+            sample["retrieval_metrics"] = row
         _debug_emit(
             "C",
             "retrieval_metrics_done",

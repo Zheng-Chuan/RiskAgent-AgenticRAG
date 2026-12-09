@@ -213,3 +213,100 @@ class Week14AdvancedMetricsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# dense_hit / sparse_hit: 基于最终 top-5 的检索器来源
+# ---------------------------------------------------------------------------
+
+
+def _retrieval_sample(rows):
+    return {
+        "qrels": [{"qrel_id": "q1", "chunk_id": "c1", "relevance": 2}],
+        "retrieved_docs": rows,
+    }
+
+
+def test_dense_and_sparse_hit_use_final_top5_sources():
+    from riskagent_agenticrag.evaluation.advanced_metrics import per_sample_retrieval_metrics
+
+    dense_only = _retrieval_sample(
+        [
+            {"chunk_id": "c1", "dense_rank": 1, "sparse_rank": None},
+            {"chunk_id": "c2", "dense_rank": 2, "sparse_rank": None},
+        ]
+    )
+    sparse_only = _retrieval_sample(
+        [
+            {"chunk_id": "c1", "dense_rank": None, "sparse_rank": 1},
+            {"chunk_id": "c2", "dense_rank": None, "sparse_rank": 2},
+        ]
+    )
+    mixed = _retrieval_sample(
+        [
+            {"chunk_id": "c1", "dense_rank": 1, "sparse_rank": 3},
+            {"chunk_id": "c2", "dense_rank": 2, "sparse_rank": None},
+        ]
+    )
+    # 稠密/稀疏来源只出现在 top-5 之外 -> 最终 top-5 两者都没有贡献
+    beyond_top5 = _retrieval_sample(
+        [{"chunk_id": f"c{i}", "dense_rank": None, "sparse_rank": None} for i in range(1, 6)]
+        + [{"chunk_id": "c9", "dense_rank": 6, "sparse_rank": 7}]
+    )
+
+    dense_m, sparse_m, mixed_m, beyond_m = per_sample_retrieval_metrics(
+        [dense_only, sparse_only, mixed, beyond_top5], ks=[1, 3, 5]
+    )
+
+    assert dense_m["retrieval_dense_hit_rate"] == 1.0
+    assert dense_m["retrieval_sparse_hit_rate"] == 0.0
+    assert sparse_m["retrieval_dense_hit_rate"] == 0.0
+    assert sparse_m["retrieval_sparse_hit_rate"] == 1.0
+    assert mixed_m["retrieval_dense_hit_rate"] == 1.0
+    assert mixed_m["retrieval_sparse_hit_rate"] == 1.0
+    assert beyond_m["retrieval_dense_hit_rate"] == 0.0
+    assert beyond_m["retrieval_sparse_hit_rate"] == 0.0
+
+
+def test_dense_and_sparse_hit_rates_are_aggregated_per_question():
+    from riskagent_agenticrag.evaluation.advanced_metrics import compute_retrieval_metrics
+
+    samples = [
+        _retrieval_sample([{"chunk_id": "c1", "dense_rank": 1, "sparse_rank": None}]),
+        _retrieval_sample([{"chunk_id": "c1", "dense_rank": None, "sparse_rank": 1}]),
+    ]
+    metrics = compute_retrieval_metrics(samples=samples, ks=[1, 3, 5]).metrics
+
+    assert metrics["retrieval_dense_hit_rate"] == 0.5
+    assert metrics["retrieval_sparse_hit_rate"] == 0.5
+
+
+# ---------------------------------------------------------------------------
+# 成本指标: 使用接口返回的真实 token 用量
+# ---------------------------------------------------------------------------
+
+
+def test_cost_metrics_prefer_real_token_usage():
+    from riskagent_agenticrag.evaluation.advanced_metrics import compute_reliability_cost_metrics
+
+    samples = [
+        {
+            "status": "ok",
+            "question": "q",
+            "answer": "a",
+            "contexts": ["ctx"],
+            "token_usage": {"prompt_tokens": 120, "completion_tokens": 30},
+        },
+        {"status": "ok", "question": "q2", "answer": "a2", "contexts": ["ctx2"]},
+    ]
+
+    metrics = compute_reliability_cost_metrics(
+        samples=samples, include_latency=False, include_cost=True
+    ).metrics
+
+    # 样本 2 无真实用量 -> 回退 len/4 估算: prompt=(2+4)/4=1.5, completion=2/4=0.5
+    assert metrics["cost_prompt_tokens"] == (120 + 1.5) / 2
+    assert metrics["cost_completion_tokens"] == (30 + 0.5) / 2
+    assert metrics["cost_total_tokens"] == (150 + 2.0) / 2
+    assert metrics["cost_token_usage_real_rate"] == 0.5
+    assert metrics["cost_token_usage_estimated_rate"] == 0.5

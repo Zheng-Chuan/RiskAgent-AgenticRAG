@@ -167,13 +167,7 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
     matched_qrels: dict[str, int] = {}
     matched_relevance: dict[int, int] = {}
     first_rank = 0
-    has_dense = False
-    has_sparse = False
     for idx, row in enumerate(rows, start=1):
-        if row.get("dense_rank") is not None:
-            has_dense = True
-        if row.get("sparse_rank") is not None:
-            has_sparse = True
         row_qrel_ids = _matched_qrel_ids(row, qrels)
         if not row_qrel_ids:
             continue
@@ -190,6 +184,12 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
     # 避免 multi-gold 分母膨胀导致 recall 被结构性压低 (IR 惯例: recall 按主要相关文档计算).
     primary_ids = {qid for qid, rel in qrel_relevance.items() if rel >= 2} or set(qrel_relevance)
     total_relevant = len(primary_ids)
+
+    # dense_hit / sparse_hit: 最终 top-5 里至少有一条来自对应检索器 (dense_rank / sparse_rank 非空).
+    # 旧口径只看"任意行是否带该字段", 会让 sparse_hit 恒为 1, 完全测不出检索质量.
+    top_rows = rows[:5]
+    has_dense = any(row.get("dense_rank") is not None for row in top_rows)
+    has_sparse = any(row.get("sparse_rank") is not None for row in top_rows)
     metrics: dict[str, float] = {
         "retrieval_mrr": 1.0 / float(first_rank) if first_rank > 0 else 0.0,
         "retrieval_dense_hit_rate": 1.0 if has_dense else 0.0,
@@ -222,12 +222,18 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
     return metrics
 
 
+def per_sample_retrieval_metrics(samples: list[dict[str, Any]], *, ks: list[int]) -> list[dict[str, float]]:
+    """逐题检索指标 (含 dense/sparse 来源命中), 供报告按题记录."""
+    clean_ks = sorted({int(k) for k in ks if int(k) > 0}) or [1, 3, 5]
+    return [_compute_single_retrieval_metrics(sample, clean_ks) for sample in samples]
+
+
 def compute_retrieval_metrics(samples: list[dict[str, Any]], *, ks: list[int]) -> RetrievalMetrics:
     clean_ks = sorted({int(k) for k in ks if int(k) > 0})
     if not clean_ks:
         clean_ks = [1, 3, 5]
 
-    per_sample = [_compute_single_retrieval_metrics(sample, clean_ks) for sample in samples]
+    per_sample = per_sample_retrieval_metrics(samples, ks=clean_ks)
     if not per_sample:
         empty: dict[str, float] = {"retrieval_mrr": 0.0}
         for k in clean_ks:
@@ -346,6 +352,8 @@ def compute_reliability_cost_metrics(
     prompt_tokens: list[float] = []
     completion_tokens: list[float] = []
     cache_hits = 0
+    real_usage_samples = 0
+    estimated_samples = 0
 
     price_prompt = _to_float(os.getenv("EVAL_COST_PROMPT_PER_1K", "0"))
     price_completion = _to_float(os.getenv("EVAL_COST_COMPLETION_PER_1K", "0"))
@@ -372,14 +380,26 @@ def compute_reliability_cost_metrics(
                 node_series.setdefault(str(k), []).append(vv)
 
         if include_cost:
-            q = str(sample.get("question") or "")
-            ctx = sample.get("contexts")
-            context_text = ""
-            if isinstance(ctx, list):
-                context_text = "\n".join(str(x) for x in ctx)
-            a = str(sample.get("answer") or "")
-            pt = max(0.0, float(len(q) + len(context_text)) / 4.0)
-            ct = max(0.0, float(len(a)) / 4.0)
+            # 优先用接口返回的真实用量 (覆盖全部 LLM 调用); 只有旧 checkpoint 样本没有
+            # token_usage 时才回退到 len/4 估算, 并单独计数以便报告标注口径.
+            usage = sample.get("token_usage")
+            pt = 0.0
+            ct = 0.0
+            if isinstance(usage, dict):
+                pt = max(0.0, _to_float(usage.get("prompt_tokens")))
+                ct = max(0.0, _to_float(usage.get("completion_tokens")))
+            if pt > 0.0 or ct > 0.0:
+                real_usage_samples += 1
+            else:
+                q = str(sample.get("question") or "")
+                ctx = sample.get("contexts")
+                context_text = ""
+                if isinstance(ctx, list):
+                    context_text = "\n".join(str(x) for x in ctx)
+                a = str(sample.get("answer") or "")
+                pt = max(0.0, float(len(q) + len(context_text)) / 4.0)
+                ct = max(0.0, float(len(a)) / 4.0)
+                estimated_samples += 1
             prompt_tokens.append(pt)
             completion_tokens.append(ct)
             if bool(sample.get("cache_hit", False)):
@@ -401,10 +421,12 @@ def compute_reliability_cost_metrics(
         prompt_mean = float(mean(prompt_tokens)) if prompt_tokens else 0.0
         completion_mean = float(mean(completion_tokens)) if completion_tokens else 0.0
         total_tokens_mean = prompt_mean + completion_mean
-        metrics["cost_estimated_prompt_tokens"] = prompt_mean
-        metrics["cost_estimated_completion_tokens"] = completion_mean
-        metrics["cost_estimated_total_tokens"] = total_tokens_mean
+        metrics["cost_prompt_tokens"] = prompt_mean
+        metrics["cost_completion_tokens"] = completion_mean
+        metrics["cost_total_tokens"] = total_tokens_mean
         metrics["cost_estimated_usd"] = (prompt_mean / 1000.0) * price_prompt + (completion_mean / 1000.0) * price_completion
+        metrics["cost_token_usage_real_rate"] = float(real_usage_samples) / float(total)
+        metrics["cost_token_usage_estimated_rate"] = float(estimated_samples) / float(total)
         metrics["cache_hit_rate"] = float(cache_hits) / float(total)
     return ReliabilityCostMetrics(metrics=metrics, node_latency_p95=node_p95)
 

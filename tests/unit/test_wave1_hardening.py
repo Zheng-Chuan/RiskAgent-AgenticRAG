@@ -12,13 +12,14 @@ def test_openai_embeddings_disables_tiktoken_token_ids():
     with patch("riskagent_agenticrag.rag.embeddings.settings") as mock_settings, patch(
         "langchain_openai.OpenAIEmbeddings"
     ) as mock_cls:
-        mock_settings.embeddings.model_name = "Qwen/Qwen3-Embedding-4B"
-        mock_settings.embeddings.base_url = "https://api.siliconflow.cn/v1"
+        mock_settings.embeddings.model_name = "text-embedding-v4"
+        mock_settings.embeddings.base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
         mock_settings.embeddings.api_key.get_secret_value.return_value = "dummy"
         from riskagent_agenticrag.rag.embeddings import _build_openai_embeddings
 
         _build_openai_embeddings()
         assert mock_cls.call_args.kwargs["check_embedding_ctx_length"] is False
+        assert mock_cls.call_args.kwargs["chunk_size"] == 10
 
 
 def test_sanitize_untrusted_text_and_context_fair_budget():
@@ -125,3 +126,25 @@ def test_crag_short_definition_reaches_sufficient_and_runner_handles_chunk_read(
     assert len(chunk_docs) == 1
     assert chunk_docs[0].metadata["expanded_text"] == "full parent"
     assert _strip_dsml_markup("Valid answer.<｜DSML｜function_calls><x/></｜DSML｜function_calls>") == "Valid answer."
+
+
+def test_dashscope_remote_reranker_adapter():
+    from unittest.mock import MagicMock
+
+    from riskagent_agenticrag.rag.remote_reranker import RemoteReranker
+
+    rr = RemoteReranker(
+        model="gte-rerank-v2",
+        api_key="dummy-key",
+        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+    )
+    assert rr._is_dashscope is True
+    assert rr._url.endswith("/services/rerank/text-rerank/text-rerank")
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {"output": {"results": [{"index": 1, "relevance_score": 0.9}, {"index": 0, "relevance_score": 0.2}]}}
+    with patch.object(rr._client, "post", return_value=mock_resp) as mock_post:
+        scores = rr.predict([("FRTB", "unrelated"), ("FRTB", "FRTB market risk")])
+    assert scores == [0.2, 0.9]
+    sent = mock_post.call_args.kwargs["json"]
+    assert sent["model"] == "gte-rerank-v2"
+    assert sent["input"]["query"] == "FRTB"

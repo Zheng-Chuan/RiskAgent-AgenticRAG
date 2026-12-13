@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import Any
 
@@ -14,14 +15,17 @@ import httpx
 
 from riskagent_agenticrag.config.settings import settings
 
+_DASHSCOPE_RERANK_URL = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+
 
 class RemoteReranker:
-    """线程安全的远程 reranker, 接口与 CrossEncoder.predict(pairs) 对齐."""
+    """线程安全的远程 reranker, 接口与 CrossEncoder.predict(pairs) 对齐 (支持百炼 DashScope 与 SiliconFlow/OpenAI 兼容端点)."""
 
     def __init__(self, *, model: str, api_key: str, base_url: str, timeout: float = 30.0) -> None:
         self.model = model
         self._api_key = api_key
-        self._url = base_url.rstrip("/") + "/rerank"
+        self._is_dashscope = "dashscope.aliyuncs.com" in str(base_url or "").lower()
+        self._url = _DASHSCOPE_RERANK_URL if self._is_dashscope else (base_url.rstrip("/") + "/rerank")
         self._timeout = timeout
         self._client = httpx.Client(timeout=timeout)
         self._lock = threading.Lock()
@@ -40,13 +44,20 @@ class RemoteReranker:
         return scores
 
     def _rerank_batch(self, query: str, documents: list[str]) -> list[float]:
-        payload = {
-            "model": self.model,
-            "query": query,
-            "documents": documents,
-            "top_n": len(documents),
-            "return_documents": False,
-        }
+        if self._is_dashscope:
+            payload: dict[str, Any] = {
+                "model": self.model,
+                "input": {"query": query, "documents": documents},
+                "parameters": {"top_n": len(documents), "return_documents": False},
+            }
+        else:
+            payload = {
+                "model": self.model,
+                "query": query,
+                "documents": documents,
+                "top_n": len(documents),
+                "return_documents": False,
+            }
         with self._lock:
             resp = self._client.post(
                 self._url,
@@ -55,9 +66,12 @@ class RemoteReranker:
             )
         resp.raise_for_status()
         data: dict[str, Any] = resp.json()
-        # 响应 results: [{index, relevance_score}, ...] index 指向请求中的文档位置
+        # 百炼 DashScope 返回 output.results; OpenAI/SiliconFlow 兼容返回顶层 results
+        results = (data.get("output") or {}).get("results") if isinstance(data.get("output"), dict) else None
+        if results is None:
+            results = data.get("results", [])
         out = [0.0] * len(documents)
-        for item in data.get("results", []):
+        for item in results:
             idx = int(item.get("index", -1))
             if 0 <= idx < len(out):
                 out[idx] = float(item.get("relevance_score", 0.0))
@@ -65,11 +79,13 @@ class RemoteReranker:
 
 
 def build_remote_reranker() -> RemoteReranker:
-    """从项目配置构建远程 reranker (与 embedding 同一 provider 生态)."""
+    """从项目配置构建远程 reranker (兼容百炼 DashScope gte-rerank-v2 与 SiliconFlow BAAI/bge-reranker-v2-m3)."""
     emb = settings.embeddings
-    model = "BAAI/bge-reranker-v2-m3"
     api_key_obj = emb.api_key or settings.llm.resolved_api_key
     base_url = emb.base_url or settings.llm.base_url
+    is_dashscope = "dashscope.aliyuncs.com" in str(base_url or "").lower()
+    default_model = "gte-rerank-v2" if is_dashscope else "BAAI/bge-reranker-v2-m3"
+    model = os.getenv("RISKAGENT_RERANKER_MODEL", "").strip() or default_model
     return RemoteReranker(
         model=model,
         api_key=api_key_obj.get_secret_value(),

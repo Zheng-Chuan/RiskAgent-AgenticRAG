@@ -17,18 +17,19 @@ data:
   MILVUS_CONSISTENCY_LEVEL: "Bounded"
 
   # 轻量节点快模型 (query rewrite / revise / JSON 修复), 主合成仍用 Secret 中的 LLM_MODEL
-  LLM_FAST_MODEL: "deepseek-ai/DeepSeek-V4-Flash"
+  LLM_FAST_MODEL: "deepseek-v4.1-flash"
 
   # Redis 配置
   REDIS_HOST: "redis.risk-rag.svc.cluster.local"
   REDIS_PORT: "6379"
   REDIS_DB: "0"
 
-  # Embeddings & Reranker 配置 (远程 API)
+  # Embeddings & Reranker 配置 (阿里云百炼 DashScope 远程 API)
   EMBEDDINGS_PROVIDER: "openai"
-  EMBEDDINGS_MODEL_NAME: "Qwen/Qwen3-Embedding-4B"
-  EMBEDDINGS_BASE_URL: "https://api.siliconflow.cn/v1"
+  EMBEDDINGS_MODEL_NAME: "text-embedding-v4"
+  EMBEDDINGS_BASE_URL: "https://dashscope.aliyuncs.com/compatible-mode/v1"
   RISKAGENT_RERANKER_PROVIDER: "remote"
+  RISKAGENT_RERANKER_MODEL: "gte-rerank-v2"
 
   # 路径配置
   RISKAGENT_CORPUS_DIR: "corpus"

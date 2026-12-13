@@ -72,9 +72,9 @@ class EmbeddingsConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="EMBEDDINGS_", env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     provider: Literal["hf", "openai", "hash"] = "openai"
-    model_name: str = "Qwen/Qwen3-Embedding-4B"
+    model_name: str = "text-embedding-v4"
     api_key: SecretStr | None = Field(default=None, alias="OPENROUTER_API_KEY")
-    base_url: str = "https://api.siliconflow.cn/v1"
+    base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
 
 class LLMConfig(BaseSettings):
@@ -84,8 +84,8 @@ class LLMConfig(BaseSettings):
 
     api_key: SecretStr | None = Field(default=None, alias="LLM_API_KEY")
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
-    base_url: str = "https://api.siliconflow.cn/v1"
-    model: str = "deepseek-ai/DeepSeek-V4-Pro"
+    base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    model: str = "deepseek-v4-pro"
     fast_model: str = ""
     provider: str = "openai_compatible"
 

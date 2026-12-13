@@ -76,14 +76,19 @@ def _build_openai_embeddings() -> Embeddings:
             "Embeddings provider=openai 需要设置 OPENROUTER_API_KEY 环境变量"
         )
 
-    return OpenAIEmbeddings(
-        model=settings.embeddings.model_name,
-        api_key=api_key.get_secret_value(),
-        base_url=settings.embeddings.base_url,
-        # 关键修复: 关闭 tiktoken 本地预分词, 避免将 OpenAI cl100k_base token ID 数组
-        # 发送给 Qwen3-Embedding-4B 等非 OpenAI 词表模型导致向量损坏
-        check_embedding_ctx_length=False,
-    )
+    base_url = settings.embeddings.base_url
+    kwargs: dict[str, object] = {
+        "model": settings.embeddings.model_name,
+        "api_key": api_key.get_secret_value(),
+        "base_url": base_url,
+        # 关键修复: 关闭 tiktoken 本地预分词, 避免把 OpenAI token ID 数组发给非 OpenAI 词表模型
+        "check_embedding_ctx_length": False,
+    }
+    # 阿里云百炼 text-embedding-v3/v4 单次请求严格限制 batch <= 10
+    if "dashscope.aliyuncs.com" in str(base_url or "").lower():
+        kwargs["chunk_size"] = 10
+        kwargs["max_retries"] = 5
+    return OpenAIEmbeddings(**kwargs)
 
 
 def _build_hf_embeddings() -> Embeddings:

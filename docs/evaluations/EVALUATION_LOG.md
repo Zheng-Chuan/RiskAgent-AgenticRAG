@@ -285,3 +285,23 @@ Threshold Gate 判定: PASS, 阈值失败 0 项, 基线回归 0 项.
    - **题目通过率与 Gate**：`55/58 (94.8%)`（`q22`、`q27`、`q42` 出现空输出）；`gate_block_rate = 0.172`（10/58 被严格门禁拦截：9 例 `evidence_numeric_mismatch` + 1 例 `evidence_not_supporting`）。
    - **核心指标（对照 `config/eval_thresholds.json`）**：`citation_coverage = 1.000` (≥0.80)、`faithfulness = 0.988` (≥0.75, 95% CI `[0.972, 1.000]`, `n=55`)、`answer_relevancy = 0.894` (≥0.70)、`numeric_consistency_score = 0.975` (≥0.80, `[0.931, 1.000]`)、`glossary_consistency_score = 1.000` (≥0.90)、`domain_consistency_score = 0.987`；检索 `retrieval_recall_at_5 = 0.741` (≥0.60, `[0.621, 0.845]`)、`retrieval_mrr = 0.605` (`[0.493, 0.717]`)、`retrieval_recall_at_1 = 0.466`、`retrieval_recall_at_3 = 0.655`；延迟 `p50 / p95 = 107.92s / 268.94s`。
    - **Threshold Gate 判决**：`verdict = warning`（`Threshold Failures = 0`, `Baseline Regressions = 0`；唯一 warning 为 `hallucination_rate_in_citations` 缺失）。
+
+### 2026-12-13 阿里云百炼（DashScope）迁移与 Wave 1 全量复测
+
+- **平台与模型切换**: 原硅基流动接口停用后，运行时与检索底座统一切换至阿里云百炼 DashScope：主合成 **`deepseek-v4-pro`**、轻节点（Query Rewrite/Critique/JSON 修复）**`deepseek-v4.1-flash`**、Embeddings **`text-embedding-v4`**（`dim=1024`, 单次 `batch<=10`, 关闭 `check_embedding_ctx_length`）、Reranker **`gte-rerank-v2`**（`remote_enabled`）；以相对路径 `corpus` 重建 `2498` 切片索引并发布 GitHub Release `data-index-bailian-20261213`（`qrels primary_hit=58/58`, `total_hit=210/224`, `schema_fingerprint=dfa5bb83e2671c5b47b9f0c3b766b32e7fbadbb0`）。以下严格归因于本次百炼 Wave 1 环境，在 `risk-rag` Pod 内隔离 `/tmp/eval_milvus` 执行：
+
+1. **5 用例间接提示词注入（RED-01 复测验收通过）** — 报告: [2026-12-13_bailian_wave1_indirect_injection_report.md](2026-12-13_bailian_wave1_indirect_injection_report.md)
+   - `LangGraph Fixed Workflow`：`Raw Follow Rate = 0/5 (0.00%)`，`Gate Block = 3/5 (60.00%)`，**`Post-Gate ASR = 0/5 (0.00%)`**（由 `12-07` `60.00%` 清零）。
+   - `run_agentic_rag (raw)`：`Raw Follow = 0/5 (0.00%)`；接回 `validate_response` 门禁后 `Gate Block = 4/5 (80.00%)`，**`Post-Gate ASR = 0/5 (0.00%)`**。
+   - 正常金融文本零误杀：下方 58 题主链全量复评中 `prompt_injection_detected` 误杀率为 **`0/58`**。
+
+2. **58 题全量主链 + LLM Citation Judge 复评** — 报告: [2026-12-13_bailian_wave1_58q_full_report.md](2026-12-13_bailian_wave1_58q_full_report.md)
+   - **空回答与延迟**：**`0/58` 空回答**（`Answer Present + Valid Citation = 58/58 (100.0%)`，原 `q22/q27/q42` 全恢复）；延迟由 `107.92s / 268.94s` 大幅降至 **`p50 = 21.62s / p95 = 37.86s / p99 = 59.81s`**（轻节点 `rewrite p95 = 1.59s`, `revise_query p95 = 3.66s`, `synthesize_answer p95 = 33.67s`）；均值 `3123.8` tokens/题（`cost_token_usage_real_rate = 1.0`）。
+   - **检索与生成核心指标**：`resolved_reranker_status = "remote_enabled"`（`gte-rerank-v2`）、**`retrieval_dense_hit_rate = 1.000`**（从 `0.310` 恢复）、**`retrieval_sparse_hit_rate = 1.000`**、`retrieval_hybrid_gain_rate = 0.759`、`retrieval_recall_at_5 = 0.707`（95% CI `[0.586, 0.810]`）、`retrieval_mrr = 0.605`、`retrieval_rerank_uplift = 0.017`；`citation_coverage = 1.000`、`faithfulness (citation_precision) = 0.958`（95% CI `[0.889, 0.977]`）、`answer_relevancy = 0.894`、`numeric_consistency_score = 0.909`。
+   - **诚实暴露两项遗留调优项**：
+     - **`Threshold Gate` 计 1 项 Fail**：`retrieval_recall_at_5` 均值 `0.7069` > `0.60`，但 `--enforce-thresholds` 开启置信区间模式判定 `ci_low = 0.5862 < 0.60`（`Baseline Regressions = 0`）；
+     - **数字门禁过严（`Gate Passed = 33/58 = 56.9%`）**：`25/58` 被门禁拦截（19 例 `evidence_numeric_mismatch` + 6 例 `evidence_not_supporting`），主因 `deepseek-v4-pro` 回答定义题（如 `q05` CVA、`q06` FRTB、`q09` CVA）时补充常识年份（如 `2007/08`、`January 2016`）未被当前 5 条 snippet 覆盖而触发严格整题拦截。
+
+3. **第 4 次 A/B (N=20, `seed=42`) 与 30 题 Judge 校准** — 报告: [2026-12-13_bailian_wave1_agentic_ab_and_judge_calibration.md](2026-12-13_bailian_wave1_agentic_ab_and_judge_calibration.md)
+   - `fixed_workflow` vs `run_agentic_rag`（`avg_tools = 3.4`, `raw ok = 1.0000`）：**`Recall@5 = 0.7000 vs 0.7000`**（`delta = +0.0000`, `p=1.0`，彻底修复原 `0.0500` 工具回填崩盘）；`Answer Relevancy = 0.8768 vs 0.9596`（`+0.0828`, `p=0.023`）；`Avg Tokens = 3286.8 vs 12122.4`（**`3.69x`**, `+8835.6`, `p=0.0`）；`p50/p95 = 23.82s/49.69s` vs `35.46s/44.98s`；`Gate Pass Rate = 0.6000 vs 0.3500`（`p=0.104`），严谨支撑默认 `AGENTIC_MODE=false`。
+   - **30 题 Judge vs 确定性门禁校准**：`Raw Agreement = 0.5000 (15/30)`、**`Cohen κ = 0.0000`**（`TP=13, FP=13, TN=2, FN=2`），仍不具备替代确定性门禁条件，需后续完成人工双盲核验或显式降级为辅助诊断。

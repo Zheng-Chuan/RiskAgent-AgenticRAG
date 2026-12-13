@@ -30,9 +30,9 @@ spec:
               set -eu
               MANIFEST="/app/.milvus/index_manifest.json"
               DB_MANIFEST="/app/.milvus/milvus.db/collections/riskagent_agenticrag/manifest.json"
-              EXPECTED_FP="9799b894a1b91d49841a40f7763ad935b8199576"
-              URL="https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/download/data-index-wave1-20261209/milvus-wave1.tar.gz"
-              EXPECTED_SHA256="af699c867447dac937a88ca8d3edac93daa55eae7a6dc49e4f3de39ff92252d7"
+              EXPECTED_FP="dfa5bb83e2671c5b47b9f0c3b766b32e7fbadbb0"
+              URL="https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/download/data-index-bailian-20261213/milvus-bailian.tar.gz"
+              EXPECTED_SHA256="f47498e8679149b46ff95992cfdec681d5f336e42a301e5c6a917c6e616ec869"
 
               if [ -f "$MANIFEST" ] && [ -f "$DB_MANIFEST" ] && grep -q "$EXPECTED_FP" "$MANIFEST"; then
                 echo "Milvus index snapshot already bootstrapped ($EXPECTED_FP), skipping."

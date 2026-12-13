@@ -14,6 +14,8 @@ COPY pyproject.toml setup.cfg* ./
 # 安装 Python 依赖到虚拟环境
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL}
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
 # 安装项目依赖 (不安装 dev 依赖, 不安装 hf 可选依赖; 可选 INSTALL_EVAL=true 安装 RAGAS 评测)

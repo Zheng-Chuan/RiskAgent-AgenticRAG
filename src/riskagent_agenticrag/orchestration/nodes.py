@@ -203,9 +203,17 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
 
     # 优先复用 revise_query 已预取的结果, 避免重复检索
     prefetched = state.pop("_prefetched_docs", None)
+    complexity_level = str((state.get("query_complexity") or {}).get("level") or "").strip().lower()
+    skip_fanout_for_moderate = (
+        os.getenv("RISKAGENT_SKIP_FANOUT_FOR_MODERATE", "true").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
+    should_skip_fanout = bool(state.get("skip_fanout")) and (
+        complexity_level != "moderate" or skip_fanout_for_moderate
+    )
     if isinstance(prefetched, list) and prefetched:
         docs = prefetched
-    elif bool(state.get("skip_fanout")):
+    elif should_skip_fanout:
         docs = _invoke_without_fanout(retriever, retrieval_query)
     else:
         docs = retriever.invoke(retrieval_query)

@@ -1,0 +1,34 @@
+{
+  "run_date": "2026-12-14",
+  "scope": "GAP-B5 scoped zero-LLM retrieval verification (max_rounds=1, RISKAGENT_SKIP_FANOUT_FOR_MODERATE=false)",
+  "environment": "volc-ecs k3s risk-rag pod (Milvus + BM25 + BGE-M3 + BGE-Reranker)",
+  "n": 58,
+  "recall_at_5": 0.7241,
+  "hits": 42,
+  "ci95_low": 0.6034,
+  "ci95_high": 0.8276,
+  "mrr": 0.6293,
+  "misses": [
+    "q04",
+    "q11",
+    "q13",
+    "q17",
+    "q18",
+    "q19",
+    "q22",
+    "q30",
+    "q42",
+    "q47",
+    "q48",
+    "q52",
+    "q53",
+    "q55",
+    "q56",
+    "q58"
+  ],
+  "baseline_comparison": {
+    "previous_end_to_end_recall_at_5": 0.6897,
+    "previous_hits": 40,
+    "previous_ci95_low": 0.569
+  }
+}

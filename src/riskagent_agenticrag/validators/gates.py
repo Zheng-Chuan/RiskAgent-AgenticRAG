@@ -7,6 +7,11 @@ from typing import Any
 def _extract_numbers(text: str) -> list[float]:
     raw_text = str(text or "")
     raw_text = re.sub(r"\[source=[^\]]*?chunk_id=[^\]]*?\]", " ", raw_text, flags=re.IGNORECASE)
+    # 忽略内联上下文引用编号（如 "(ctx 1)", "[ctx 4]", "(source: ctx3)", "(context 1)"）
+    raw_text = re.sub(r"\b(?:source\s*:\s*)?(?:ctx|context)\s*#?\s*\d+\b", " ", raw_text, flags=re.IGNORECASE)
+    # 忽略监管文档文件名/编号（含下划线前缀如 "bis_bcbs_d457.pdf", "bis_bcbs_d488.pdf"）
+    raw_text = re.sub(r"(?:^|[\s(\[/_\-])d(?:457|488)(?=[\s)\]/._\-]|$)", " ", raw_text, flags=re.IGNORECASE)
+    raw_text = re.sub(r"\b((?:19|20)\d{2})[a-z]\b", r"\1", raw_text, flags=re.IGNORECASE)
     raw_text = re.sub(r"\bchunk[_:-]?\d+\b", " ", raw_text, flags=re.IGNORECASE)
     raw_text = re.sub(r"\b(page|doc|document|section|chapter)\s*#?\s*\d+(?:\.\d+)?", " ", raw_text, flags=re.IGNORECASE)
     # 避免将 "Basel II.5" / "Basel III.1" 中的罗马数字版本号解析成独立数值 5.0

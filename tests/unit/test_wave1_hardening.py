@@ -180,6 +180,17 @@ def test_numeric_gate_ignores_outline_markers_and_year_ranges_only():
     assert -6.0 not in nums
     assert 1.0 not in nums
 
+    # Inline ctx/context indices and underscore-prefixed doc IDs must not extract phantom numbers
+    inline_nums = _extract_numbers(
+        "XVA is an umbrella term (source: ctx 2), [ctx 1], (source: context 4), (ctx\u202f5) per (bis_bcbs_d457.pdf)."
+    )
+    assert inline_nums == []
+    # Real financial numbers still extracted alongside inline citations
+    real_nums = _extract_numbers("Correlations are 72% (ctx 5) vs 0.5% cap 999999000.")
+    assert any(abs(x - 0.72) < 1e-9 for x in real_nums)
+    assert any(abs(x - 0.005) < 1e-9 for x in real_nums)
+    assert 999999000.0 in real_nums
+
     # Fabricated financial numbers must still fail
     res_fake = evidence_gate(
         claims=[{"claim_id": "cl_0", "statement": "Credit Valuation Adjustment under BCBS d488 limit was revised to 999,999,000 (0.5%).", "evidence_ids": ["ev_0"]}],

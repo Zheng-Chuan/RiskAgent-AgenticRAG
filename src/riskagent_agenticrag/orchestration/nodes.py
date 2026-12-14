@@ -193,14 +193,22 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
     max_rounds = state["max_rounds"]
     current_round = state.get("current_round", 0)
 
+    retrieval_query = current_query
+    if (
+        int(current_round) == 0
+        and (state.get("query_complexity") or {}).get("level") == "moderate"
+        and str(question or "").strip()
+    ):
+        retrieval_query = str(question).strip()
+
     # 优先复用 revise_query 已预取的结果, 避免重复检索
     prefetched = state.pop("_prefetched_docs", None)
     if isinstance(prefetched, list) and prefetched:
         docs = prefetched
     elif bool(state.get("skip_fanout")):
-        docs = _invoke_without_fanout(retriever, current_query)
+        docs = _invoke_without_fanout(retriever, retrieval_query)
     else:
-        docs = retriever.invoke(current_query)
+        docs = retriever.invoke(retrieval_query)
 
     # 检索诊断埋点: 从 retriever 的 debug_stats 提取诊断信息写入 trace
     try:

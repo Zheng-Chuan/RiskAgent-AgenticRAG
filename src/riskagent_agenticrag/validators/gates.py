@@ -11,6 +11,19 @@ def _extract_numbers(text: str) -> list[float]:
     raw_text = re.sub(r"\b(page|doc|document|section|chapter)\s*#?\s*\d+(?:\.\d+)?", " ", raw_text, flags=re.IGNORECASE)
     # 避免将 "Basel II.5" / "Basel III.1" 中的罗马数字版本号解析成独立数值 5.0
     raw_text = re.sub(r"\b(?:I|II|III|IV|V)\.\d+\b", " ", raw_text)
+    # 忽略 Markdown 有序列表/提纲编号（如 "1) **TLDR**", "**1) TLDR**", "2. Key Facts"）
+    raw_text = re.sub(r"(?m)^\s*(?:[-*]\s*)?(?:\*{1,2})?\d+[.)](?:\*{1,2})?(?=\s)", " ", raw_text)
+    # 展开短年份区间如 "2007/08" -> "2007 2008"，避免将 "08" 解析为 8.0
+    raw_text = re.sub(
+        r"\b((?:19|20)\d{2})/(\d{2})\b",
+        lambda m: f"{m.group(1)} {m.group(1)[:2]}{m.group(2)}",
+        raw_text,
+    )
+    # 拆分数字区间连接符（如 "2007-2008", "3–6", "2007‑2008"），保留独立负号 "-5.2%"
+    raw_text = re.sub(r"(?<=\d)\s*[-–—\u2011]\s*(?=\d)", " ", raw_text)
+    # 忽略监管文档编号（如 "BCBS d457", "BCBS d488"）
+    raw_text = re.sub(r"\bbcbs\s+d\d{3,4}\b", "bcbs", raw_text, flags=re.IGNORECASE)
+    raw_text = re.sub(r"\bd(?:457|488)\b", " ", raw_text, flags=re.IGNORECASE)
     matches = re.findall(r"-?\d+(?:\.\d+)?%?", raw_text)
     out: list[float] = []
     for m in matches:

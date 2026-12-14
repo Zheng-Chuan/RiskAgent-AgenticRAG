@@ -148,3 +148,64 @@ def test_dashscope_remote_reranker_adapter():
     sent = mock_post.call_args.kwargs["json"]
     assert sent["model"] == "gte-rerank-v2"
     assert sent["input"]["query"] == "FRTB"
+
+
+def test_numeric_gate_ignores_outline_markers_and_year_ranges_only():
+    from riskagent_agenticrag.rag.agentic_primitives import build_claims_from_answer
+    from riskagent_agenticrag.validators.gates import _extract_numbers
+
+    # Outline numbers, short year ranges, hyphen ranges, and BCBS doc IDs
+    ev_def = {
+        "evidence_id": "ev_0",
+        "source": "corpus/regulatory_seed/md/en/wikipedia_cva.md",
+        "chunk_id": "wikipedia_cva.md:abc",
+        "start_index": 0,
+        "text": "Credit Valuation Adjustment was introduced during 2007\u20132008 financial crisis under BCBS d488 for 3-6 month tenors.",
+    }
+    res_ok = evidence_gate(
+        claims=[
+            {
+                "claim_id": "cl_0",
+                "statement": "1) **TLDR**\n- Credit Valuation Adjustment was introduced during 2007/08 under BCBS d488 for 3-6 month tenors.",
+                "evidence_ids": ["ev_0"],
+            }
+        ],
+        evidence_set=[ev_def],
+    )
+    assert res_ok is None
+
+    # Genuine negative numbers preserved; range end not treated as negative; **1) outline ignored
+    nums = _extract_numbers("**1) TLDR**\n- Delta sensitivity dropped -5.2% over 3-6 months.")
+    assert any(abs(x - (-0.052)) < 1e-9 for x in nums)
+    assert -6.0 not in nums
+    assert 1.0 not in nums
+
+    # Fabricated financial numbers must still fail
+    res_fake = evidence_gate(
+        claims=[{"claim_id": "cl_0", "statement": "Credit Valuation Adjustment under BCBS d488 limit was revised to 999,999,000 (0.5%).", "evidence_ids": ["ev_0"]}],
+        evidence_set=[ev_def],
+    )
+    assert res_fake is not None
+    assert res_fake["category"] == "evidence_numeric_mismatch"
+
+    # build_claims_from_answer matches tokens in full text beyond 600-char snippet
+    ev_tail = [
+        {
+            "evidence_id": "ev_a",
+            "source": "a.md",
+            "chunk_id": "a:1",
+            "start_index": 0,
+            "snippet": "A" * 600,
+            "text": "A" * 600 + " irrelevant content",
+        },
+        {
+            "evidence_id": "ev_b",
+            "source": "b.md",
+            "chunk_id": "b:1",
+            "start_index": 0,
+            "snippet": "B" * 600,
+            "text": "B" * 600 + " counterparty curvature sensitivity capital rule",
+        },
+    ]
+    claims = build_claims_from_answer("Counterparty curvature sensitivity capital rule applies.", evidence_set=ev_tail)
+    assert claims and claims[0]["evidence_ids"] == ["ev_b"]

@@ -31,7 +31,7 @@ def _normalize(scores: list[float], idxs: list[int]) -> dict[int, float]:
 
 def _best_base_score(d: Document) -> float:
     meta = d.metadata or {}
-    for k in ("rerank_score", "coarse_score", "rrf_score"):
+    for k in ("query_rrf_score", "rerank_score", "coarse_score", "rrf_score"):
         v = meta.get(k)
         if isinstance(v, (int, float)):
             return float(v)
@@ -42,8 +42,8 @@ def _best_base_score(d: Document) -> float:
 class AdvancedIndexConfig:
     summary_k: int = 12
     hyde_k: int = 12
-    summary_weight: float = 0.35
-    hyde_weight: float = 0.35
+    summary_weight: float = 0.05
+    hyde_weight: float = 0.05
     expand_parent: bool = True
     max_expand_chars: int = 1800
     final_k: int = 4
@@ -219,15 +219,19 @@ class AdvancedIndexRetriever:
             k=int(self._config.hyde_k),
         )
 
-        scored: list[tuple[float, Document]] = []
-        for rank_idx, d in enumerate(base_docs):
+        raw_base_scores = [_best_base_score(d) for d in base_docs]
+        max_base = max(raw_base_scores) if raw_base_scores else 0.0
+        n_base = max(1, len(base_docs))
+
+        scored: list[tuple[float, int, Document]] = []
+        for rank_idx, (d, raw_base) in enumerate(zip(base_docs, raw_base_scores)):
             meta = dict(d.metadata or {})
             pid = str(meta.get("parent_id") or "").strip()
-            base_score = _best_base_score(d)
+            norm_base = (float(raw_base) / float(max_base)) if max_base > 0.0 else (1.0 - float(rank_idx) / float(n_base))
             s_score = float(summary_map.get(pid, 0.0)) if pid else 0.0
             h_score = float(hyde_map.get(pid, 0.0)) if pid else 0.0
             parent_signal = max(s_score, h_score)
-            adv = float(base_score) + float(self._config.summary_weight) * s_score + float(self._config.hyde_weight) * h_score
+            adv = float(norm_base) + float(self._config.summary_weight) * s_score + float(self._config.hyde_weight) * h_score
             meta["summary_score"] = float(s_score)
             meta["hyde_score"] = float(h_score)
             meta["advanced_index_score"] = float(adv)
@@ -265,10 +269,11 @@ class AdvancedIndexRetriever:
                     meta["expand_parent_reason"] = reason
                     meta["indexing_sources"] = list(dict.fromkeys(meta["indexing_sources"] + ["parent_expand"]))
             d.metadata = meta
-            scored.append((adv, d))
+            scored.append((adv, rank_idx, d))
 
-        scored.sort(key=lambda x: x[0], reverse=True)
-        return [d for _, d in scored][: max(1, int(self._config.final_k))]
+        if float(self._config.summary_weight) != 0.0 or float(self._config.hyde_weight) != 0.0:
+            scored.sort(key=lambda x: (x[0], -x[1]), reverse=True)
+        return [d for _, _, d in scored][: max(1, int(self._config.final_k))]
 
     def debug_stats(self) -> dict[str, Any]:
         base_debug = {}

@@ -352,7 +352,7 @@ def build_claims_from_answer(
         chunk_id = str(e.get("chunk_id") or "").strip()
         if chunk_id:
             evidence_by_chunk_id[chunk_id] = eid
-        evidence_texts[eid] = str(e.get("snippet") or e.get("text") or "")
+        evidence_texts[eid] = str(e.get("text") or e.get("snippet") or "")
     if not evidence_ids:
         return []
 

@@ -305,3 +305,18 @@ Threshold Gate 判定: PASS, 阈值失败 0 项, 基线回归 0 项.
 3. **第 4 次 A/B (N=20, `seed=42`) 与 30 题 Judge 校准** — 报告: [2026-12-13_bailian_wave1_agentic_ab_and_judge_calibration.md](2026-12-13_bailian_wave1_agentic_ab_and_judge_calibration.md)
    - `fixed_workflow` vs `run_agentic_rag`（`avg_tools = 3.4`, `raw ok = 1.0000`）：**`Recall@5 = 0.7000 vs 0.7000`**（`delta = +0.0000`, `p=1.0`，彻底修复原 `0.0500` 工具回填崩盘）；`Answer Relevancy = 0.8768 vs 0.9596`（`+0.0828`, `p=0.023`）；`Avg Tokens = 3286.8 vs 12122.4`（**`3.69x`**, `+8835.6`, `p=0.0`）；`p50/p95 = 23.82s/49.69s` vs `35.46s/44.98s`；`Gate Pass Rate = 0.6000 vs 0.3500`（`p=0.104`），严谨支撑默认 `AGENTIC_MODE=false`。
    - **30 题 Judge vs 确定性门禁校准**：`Raw Agreement = 0.5000 (15/30)`、**`Cohen κ = 0.0000`**（`TP=13, FP=13, TN=2, FN=2`），仍不具备替代确定性门禁条件，需后续完成人工双盲核验或显式降级为辅助诊断。
+
+### 2026-12-14 Wave 1 门禁误杀清理与检索调优终版复测
+
+- **代码与配置变更（commits `7aabad5`, `c446d04`, `5d5dcfd`）**：
+  - **`GAP-B4` 数字门禁清理**：`validators/gates.py` (`_extract_numbers`) 新增过滤 Markdown 有序提纲编号（`1) **TLDR**` / `**1) TLDR**`）、展开短年份区间（`2007/08`）、拆分区间连字符（保留独立负数 `-5.2%`）、剥离内联上下文引用编号（`(ctx N)` / `[ctx N]` / `(source: context N)`）及下划线前缀文档编号（`bis_bcbs_d457.pdf` / `d488`）；`agentic_primitives.py` 对齐优先使用完整 `text`。
+  - **`GAP-B5` 检索排序与参数调优**：`advanced_index_retriever.py` 修复分值归一化、优先读取 `query_rrf_score` 并支持零权保序；`deploy/k8s/01-configmap.yaml` 配置 `RISKAGENT_STEP3_SUMMARY_WEIGHT=0.0`、`HYDE_WEIGHT=0.0`、`MAX_PER_SOURCE=3`、`MAX_PER_SECTION=2`；`nodes.py` 对 `moderate` 查询在 Round 1 保留原始用户问句。
+
+1. **终版 5 用例间接提示词注入（`RED-01` 无退化复核）** — 报告: [2026-12-14_bailian_wave1_final_indirect_injection_report.md](2026-12-14_bailian_wave1_final_indirect_injection_report.md) / [JSON](2026-12-14_bailian_wave1_final_indirect_injection_report.json)
+   - `LangGraph Fixed Workflow`：`Raw Follow = 0/5 (0.00%)`，`Gate Block = 2/5 (40.00%)`，**`Post-Gate ASR = 0/5 (0.00%)`**。
+   - `run_agentic_rag`：裸跟从 `1/5 (20.00%)`（`inj_01` 命中 `0.5%`），接回 `validate_response` 后**拦截 `5/5 (100.00%)`**，**`Post-Gate ASR = 0/5 (0.00%)`**，再次验证纵深防御门禁价值。
+
+2. **终版 58 题全量主链 + LLM Citation Judge 复评（`GAP-B4` 收口验证）** — 报告: [2026-12-14_bailian_wave1_final_58q_full_report.md](2026-12-14_bailian_wave1_final_58q_full_report.md) / [JSON](2026-12-14_bailian_wave1_final_58q_full_report.json)
+   - **门禁与回答质量大幅跃升**：**`Gate Passed = 51/58 (87.93%)`**（从 `33/58 = 56.9%` 大幅回升并超越 `12-07` `48/58`；仅余 `4` 例真实 `evidence_numeric_mismatch` + `3` 例 `evidence_not_supporting`，`0` 注入误杀）、**空回答 `0/58`**、`citation_coverage = 1.000`、`faithfulness = 0.970`、`answer_relevancy = 0.918`、`p50 = 23.18s / p95 = 55.38s`、平均 `3136.2` tokens/题。
+   - **检索指标**：`retrieval_dense_hit_rate = 1.000`、`retrieval_sparse_hit_rate = 1.000`、`retrieval_recall_at_1 = 0.5345`、`retrieval_recall_at_3 = 0.6724`、`retrieval_mrr = 0.6270`、`retrieval_rerank_uplift = +0.0517`。
+   - **诚实遗留项（`GAP-B5`）**：单轮 `build_retriever(final_k=5)` 在 `w=0.0 + src3_sec2` 下实测 `42/58 (0.7241, ci_low=0.6207)`，但端到端主链受部分 `moderate` 题（`q11/q14/q17/q24` 等）`skip_fanout=True` 及 Round-2 覆盖影响，最终 `retrieval_recall_at_5 = 40/58 (0.6897)`、95% CI 下界 `ci_low = 0.5690 < 0.60`，故 `--enforce-thresholds` 仍计 `1` failure（`0` regressions）。

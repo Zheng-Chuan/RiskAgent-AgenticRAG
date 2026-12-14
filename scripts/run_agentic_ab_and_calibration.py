@@ -386,6 +386,8 @@ def run_part_b_calibration(phase5_samples: list[dict[str, Any]], *, max_workers:
     metrics = compute_cohen_kappa(ref_labels, judge_labels)
     calibration_report = {
         "title": "LLM Judge vs Deterministic Gate/Gold Verdict Agreement (NOT Human Blind Annotation)",
+        "gating_eligible": False,
+        "policy": "diagnostic_only_not_for_gating",
         "source_dataset": "phase5_table_questions (15 deterministic gate ok + 15 deterministic gate failed, stratified seed=42)",
         "metrics": metrics,
         "items": cal_rows,
@@ -481,7 +483,7 @@ def main() -> int:
         "",
         "## 2. LLM Judge vs Deterministic Gate/Gold Verdict Agreement (NOT Human Blind Annotation, N=30)",
         "",
-        "- **重要口径声明**：本节测量的是独立 DeepSeek Judge (`temperature=0`, 盲测 `status`) 与 Phase-5 确定性 Evidence/Numeric Gate 判决之间的吻合度（15 `ok` + 15 `failed`, `seed=42`），**并非人工双盲标注 κ**；已同步导出人工盲审底稿 `2026-12-06_judge_calibration_30q_worksheet.json` 供人工复核。",
+        "- **重要口径声明**：由于未人工校准前 DeepSeek Judge 与确定性门禁 Cohen `κ ≈ 0.0000`，**系统正式将 `LLMJudge` 降级为非门禁辅助诊断（`gating_eligible: False`），唯一权威 pass/fail 判决以确定性 `Refusal / Evidence / Numeric` 三道门禁为准**。本节测量的是独立 DeepSeek Judge (`temperature=0`, 盲测 `status`) 与 Phase-5 确定性 Evidence/Numeric Gate 判决之间的吻合度（15 `ok` + 15 `failed`, `seed=42`），**并非人工双盲标注 κ**；已同步导出人工盲审底稿 `2026-12-06_judge_calibration_30q_worksheet.json` 供人工复核。",
         f"- **Raw Agreement**: `{km['raw_agreement']:.4f}` ({km['tp'] + km['tn']}/{km['n']})",
         f"- **Expected Chance Agreement**: `{km['expected_chance_agreement']:.4f}`",
         f"- **Cohen kappa**: `{km['cohen_kappa']:.4f}`",

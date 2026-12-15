@@ -169,7 +169,12 @@ def critique_retrieval(question: str, docs: list[Document]) -> tuple[bool, str, 
         return False, question, f"json_parse_fallback_heuristic_insufficient overlap={score:.3f}"
 
 
-def synthesize_answer(*, question: str, docs: list[Document]) -> str:
+def synthesize_answer(
+    *,
+    question: str,
+    docs: list[Document],
+    use_fast_model: bool = False,
+) -> str:
     if not docs:
         return build_refusal_report(question)
     if not any(
@@ -177,10 +182,16 @@ def synthesize_answer(*, question: str, docs: list[Document]) -> str:
         for d in docs
     ):
         return build_refusal_report(question)
+    if use_fast_model:
+        return generate_answer(question, docs, use_fast_model=True)
     return generate_answer(question, docs)
 
 
-def synthesize_answer_from_model_knowledge(question: str) -> str:
+def synthesize_answer_from_model_knowledge(
+    question: str,
+    *,
+    use_fast_model: bool = False,
+) -> str:
     """无检索上下文时, 使用 LLM 自身知识直接回答 (TARG simple 查询直答路径).
 
     与 synthesize_answer 不同: 后者在 docs 为空时会生成拒答报告,
@@ -193,7 +204,7 @@ def synthesize_answer_from_model_knowledge(question: str) -> str:
         "Keep the answer concise and factual. Return plain markdown only.\n\n"
         f"Question: {q}\n"
     )
-    return ensure_non_empty_answer(call_llm_text(prompt, temperature=0.0))
+    return ensure_non_empty_answer(call_llm_text(prompt, temperature=0.0, use_fast_model=use_fast_model))
 
 
 def _paragraph_tokens(text: str) -> set[str]:
@@ -310,15 +321,21 @@ def _extract_chunk_ids_from_text(text: str) -> list[str]:
     return chunk_ids
 
 
+_STRUCTURAL_HEADER_RE = re.compile(
+    r"^(?:#{1,6}\s+.*|(?:\*{1,2})?\d+\)\s*.*(?:\*{1,2})?|(?:\*{1,2})?(?:TLDR|Key Facts|Why it matters|Summary|Overview|References?)(?:\*{1,2})?:?|[-*_]{3,})$",
+    re.IGNORECASE,
+)
+
+
 def _split_claim_statements(block: str) -> list[str]:
     statements: list[str] = []
+    skipped_structural = False
     for raw_line in str(block or "").splitlines():
         line = raw_line.strip()
         if not line:
             continue
-        if line.lower().startswith("citations:"):
-            continue
-        if re.fullmatch(r"\d+\)\s*.*", line):
+        if line.lower().startswith("citations:") or _STRUCTURAL_HEADER_RE.fullmatch(line):
+            skipped_structural = True
             continue
         line = re.sub(r"^[-*]\s+", "", line).strip()
         if not line:
@@ -326,6 +343,8 @@ def _split_claim_statements(block: str) -> list[str]:
         statements.append(line[:300])
     if statements:
         return statements
+    if skipped_structural:
+        return []
     cleaned = str(block or "").strip()
     if cleaned:
         return [cleaned[:300]]

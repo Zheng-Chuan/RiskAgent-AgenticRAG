@@ -35,6 +35,8 @@ _ANSWER_TEMPLATE_INSTRUCTIONS = (
     "Do NOT generate examples unless the context contains one.\n"
     "Do NOT say 'the context does not discuss' or 'no further detail is provided'. Omit missing aspects instead.\n"
     "Do NOT add next actions, caveats, or refusal-style text when some usable context exists.\n"
+    "Keep answers concise (short factual bullets, no markdown # headings and no nested numbered lists).\n"
+    "Do NOT introduce any number, percentage, year, or count that does not appear verbatim in the retrieved context.\n"
 )
 
 _COMPLIANCE_INSTRUCTIONS = (
@@ -189,6 +191,8 @@ def _call_via_langchain(
     }
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
+    if "flash" in str(model or "").lower():
+        kwargs["extra_body"] = {"enable_thinking": False}
 
     lc_input: Any = (
         [SystemMessage(content=system_prompt), HumanMessage(content=prompt)]
@@ -553,7 +557,12 @@ def _sanitize_answer_for_grounding(answer: str) -> str:
     return "\n\n".join(cleaned_blocks).strip()
 
 
-def generate_answer(question: str, docs: list[Document]) -> str:
+def generate_answer(
+    question: str,
+    docs: list[Document],
+    *,
+    use_fast_model: bool = False,
+) -> str:
     """统一入口: question + docs -> answer 字符串."""
     context = _format_context(docs)
     if not context:
@@ -572,7 +581,7 @@ def generate_answer(question: str, docs: list[Document]) -> str:
     prev_sys = getattr(_system_prompt_local, "value", None)
     _system_prompt_local.value = system_prompt
     try:
-        answer = call_llm_text(prompt, temperature=0.0)
+        answer = call_llm_text(prompt, temperature=0.0, use_fast_model=use_fast_model)
     finally:
         _system_prompt_local.value = prev_sys
     raw = strip_dsml_markup(answer)

@@ -567,13 +567,32 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
     # TARG (FR-11): simple 查询跳过检索时 docs 为空, 用 LLM 自身知识直接回答.
     # 非 simple 查询仍走检索 grounded 合成 (docs 为空时 synthesize_answer 会生成拒答报告).
     qc = state.get("query_complexity") or {}
+    complexity_level = str(qc.get("level") or "").strip().lower()
+    fast_non_complex = (
+        os.getenv("RISKAGENT_FAST_SYNTHESIS_FOR_NON_COMPLEX", "false").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
+    use_fast_synth = fast_non_complex and complexity_level != "complex"
     if qc.get("level") == "simple" and not docs:
-        answer = agentic_primitives.synthesize_answer_from_model_knowledge(question=question)
+        if use_fast_synth:
+            answer = agentic_primitives.synthesize_answer_from_model_knowledge(
+                question=question,
+                use_fast_model=True,
+            )
+        else:
+            answer = agentic_primitives.synthesize_answer_from_model_knowledge(question=question)
     else:
-        answer = agentic_primitives.synthesize_answer(
-            question=question,
-            docs=docs,
-        )
+        if use_fast_synth:
+            answer = agentic_primitives.synthesize_answer(
+                question=question,
+                docs=docs,
+                use_fast_model=True,
+            )
+        else:
+            answer = agentic_primitives.synthesize_answer(
+                question=question,
+                docs=docs,
+            )
 
     # 收集 token 用量 (synthesize_answer 内部调用了 LLM)
     token_usage = get_last_token_usage()

@@ -17,7 +17,7 @@ data:
   MILVUS_CONSISTENCY_LEVEL: "Bounded"
 
   # 轻量节点快模型 (query rewrite / revise / JSON 修复), 主合成仍用 Secret 中的 LLM_MODEL
-  LLM_FAST_MODEL: "deepseek-v4.1-flash"
+  LLM_FAST_MODEL: "deepseek-v4.1-flash-1214"
 
   # Redis 配置
   REDIS_HOST: "redis.risk-rag.svc.cluster.local"
@@ -48,6 +48,7 @@ data:
   RISKAGENT_MAX_PER_SOURCE: "3"
   RISKAGENT_MAX_PER_SECTION: "2"
   RISKAGENT_SKIP_FANOUT_FOR_MODERATE: "false"
+  RISKAGENT_FAST_SYNTHESIS_FOR_NON_COMPLEX: "true"
   RISKAGENT_PROMPT_VERSION: "v1"
   RISKAGENT_TRACE_SNIPPET_CHARS: "240"
   # 分块策略: 规则分块

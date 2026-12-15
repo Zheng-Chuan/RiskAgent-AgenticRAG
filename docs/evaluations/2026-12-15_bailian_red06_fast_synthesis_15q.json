@@ -1,0 +1,376 @@
+{
+  "n": 15,
+  "fast_model": "deepseek-v4.1-flash-1214",
+  "pro_model": "deepseek-v4-pro",
+  "metrics": {
+    "citations_total": 15,
+    "citations_passed": 15,
+    "citations_coverage": 1.0,
+    "answer_present_with_valid_citation_rate": 1.0,
+    "gate_pass_rate": 0.9333333333333333,
+    "citation_coverage": 1.0,
+    "faithfulness": 0.9926470588235294,
+    "answer_relevancy": 0.8781813928761297,
+    "sentence_support_rate": 0.9926470588235294,
+    "unsupported_sentence_rate": 0.007352941176470562,
+    "numeric_consistency_score": 1.0,
+    "glossary_consistency_score": 1.0,
+    "domain_consistency_score": 1.0,
+    "retrieval_mrr": 0.0,
+    "retrieval_ndcg_at_1": 0.0,
+    "retrieval_ndcg_at_3": 0.0,
+    "retrieval_ndcg_at_5": 0.0,
+    "retrieval_recall_at_1": 0.0,
+    "retrieval_recall_at_3": 0.0,
+    "retrieval_recall_at_5": 0.0,
+    "gate_block_rate": 0.06666666666666667,
+    "gate_block_benefit_rate": 0.0,
+    "gate_false_kill_rate": 0.0,
+    "gate_miss_rate": 0.0,
+    "reliability_success_rate": 0.9333333333333333,
+    "reliability_error_rate": 0.06666666666666667,
+    "reliability_timeout_rate": 0.0,
+    "latency_p50_ms": 4410.243115999947,
+    "latency_p95_ms": 25627.02991240001,
+    "latency_p99_ms": 26929.966724080106,
+    "cost_prompt_tokens": 1851.0666666666666,
+    "cost_completion_tokens": 483.1333333333333,
+    "cost_total_tokens": 2334.2,
+    "cost_estimated_usd": 0.0,
+    "cost_token_usage_real_rate": 1.0,
+    "cost_token_usage_estimated_rate": 0.0,
+    "cache_hit_rate": 0.0
+  },
+  "gate_metrics": {
+    "metrics": {
+      "gate_block_rate": 0.06666666666666667,
+      "gate_block_benefit_rate": 0.0,
+      "gate_false_kill_rate": 0.0,
+      "gate_miss_rate": 0.0
+    },
+    "distributions": {
+      "failure_reason_distribution": {
+        "ok": 14,
+        "Claim does not appear supported by linked evidence snippets": 1
+      },
+      "labeled_counts": {
+        "labeled_total": 0,
+        "true_positive": 0,
+        "false_positive": 0,
+        "false_negative": 0
+      }
+    }
+  },
+  "reliability_metrics": {
+    "metrics": {
+      "reliability_success_rate": 0.9333333333333333,
+      "reliability_error_rate": 0.06666666666666667,
+      "reliability_timeout_rate": 0.0,
+      "latency_p50_ms": 4410.243115999947,
+      "latency_p95_ms": 25627.02991240001,
+      "latency_p99_ms": 26929.966724080106,
+      "cost_prompt_tokens": 1851.0666666666666,
+      "cost_completion_tokens": 483.1333333333333,
+      "cost_total_tokens": 2334.2,
+      "cost_estimated_usd": 0.0,
+      "cost_token_usage_real_rate": 1.0,
+      "cost_token_usage_estimated_rate": 0.0,
+      "cache_hit_rate": 0.0
+    },
+    "node_latency_p95": {
+      "rewrite": 790.7390869140625,
+      "retrieve_and_critique": 2320.61181640625,
+      "synthesize_answer": 22818.424902343748,
+      "revise_query": 1629.2864501953122
+    }
+  },
+  "empty_answers": [],
+  "empty_answer_count": 0,
+  "per_question": [
+    {
+      "id": "q01",
+      "latency_ms": 4410.24,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 2101,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 536.281005859375,
+        "retrieve_and_critique": 2306.804931640625,
+        "synthesize_answer": 1515.4052734375
+      },
+      "token_usage": {
+        "prompt_tokens": 1938,
+        "completion_tokens": 338
+      }
+    },
+    {
+      "id": "q02",
+      "latency_ms": 4029.76,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 1940,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 590.05517578125,
+        "retrieve_and_critique": 516.65625,
+        "revise_query": 1357.9169921875,
+        "synthesize_answer": 1550.643310546875
+      },
+      "token_usage": {
+        "prompt_tokens": 1481,
+        "completion_tokens": 280
+      }
+    },
+    {
+      "id": "q03",
+      "latency_ms": 3585.22,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 1668,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 678.962646484375,
+        "retrieve_and_critique": 460.53271484375,
+        "revise_query": 1187.23681640625,
+        "synthesize_answer": 1244.098876953125
+      },
+      "token_usage": {
+        "prompt_tokens": 1392,
+        "completion_tokens": 213
+      }
+    },
+    {
+      "id": "q05",
+      "latency_ms": 3928.66,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 2701,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 638.661865234375,
+        "retrieve_and_critique": 1584.98974609375,
+        "synthesize_answer": 1690.889892578125
+      },
+      "token_usage": {
+        "prompt_tokens": 1843,
+        "completion_tokens": 457
+      }
+    },
+    {
+      "id": "q08",
+      "latency_ms": 4517.46,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 3321,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 840.226318359375,
+        "retrieve_and_critique": 1468.97998046875,
+        "synthesize_answer": 2189.085205078125
+      },
+      "token_usage": {
+        "prompt_tokens": 1856,
+        "completion_tokens": 559
+      }
+    },
+    {
+      "id": "q09",
+      "latency_ms": 3963.33,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 1627,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 617.7529296875,
+        "retrieve_and_critique": 1467.134521484375,
+        "revise_query": 0.005126953125,
+        "synthesize_answer": 1390.8564453125
+      },
+      "token_usage": {
+        "prompt_tokens": 1960,
+        "completion_tokens": 319
+      }
+    },
+    {
+      "id": "q14",
+      "latency_ms": 24929.03,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 1869,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 597.765869140625,
+        "retrieve_and_critique": 2352.827880859375,
+        "synthesize_answer": 21960.698974609375
+      },
+      "token_usage": {
+        "prompt_tokens": 1892,
+        "completion_tokens": 1058
+      }
+    },
+    {
+      "id": "q15",
+      "latency_ms": 4135.39,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 2224,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 553.572265625,
+        "retrieve_and_critique": 556.82080078125,
+        "revise_query": 1197.23388671875,
+        "synthesize_answer": 1814.746337890625
+      },
+      "token_usage": {
+        "prompt_tokens": 1539,
+        "completion_tokens": 301
+      }
+    },
+    {
+      "id": "q17",
+      "latency_ms": 4471.71,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 3465,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 669.35791015625,
+        "retrieve_and_critique": 1553.581298828125,
+        "synthesize_answer": 2230.2578125
+      },
+      "token_usage": {
+        "prompt_tokens": 1956,
+        "completion_tokens": 570
+      }
+    },
+    {
+      "id": "q18",
+      "latency_ms": 2731.04,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 1031,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 505.66015625,
+        "retrieve_and_critique": 1230.89501953125,
+        "synthesize_answer": 981.509521484375
+      },
+      "token_usage": {
+        "prompt_tokens": 1987,
+        "completion_tokens": 189
+      }
+    },
+    {
+      "id": "q24",
+      "latency_ms": 6014.53,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 2886,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 605.268310546875,
+        "retrieve_and_critique": 1492.6513671875,
+        "revise_query": 0.004638671875,
+        "synthesize_answer": 2511.408447265625
+      },
+      "token_usage": {
+        "prompt_tokens": 2140,
+        "completion_tokens": 599
+      }
+    },
+    {
+      "id": "q31",
+      "latency_ms": 3109.76,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 906,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 769.5302734375,
+        "retrieve_and_critique": 1440.84423828125,
+        "synthesize_answer": 884.904296875
+      },
+      "token_usage": {
+        "prompt_tokens": 1666,
+        "completion_tokens": 161
+      }
+    },
+    {
+      "id": "q47",
+      "latency_ms": 4618.5,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 3442,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 738.580078125,
+        "retrieve_and_critique": 1765.501708984375,
+        "synthesize_answer": 2099.135009765625
+      },
+      "token_usage": {
+        "prompt_tokens": 1975,
+        "completion_tokens": 511
+      }
+    },
+    {
+      "id": "q51",
+      "latency_ms": 14515.58,
+      "gate_passed": false,
+      "failure_reason": {
+        "category": "evidence_not_supporting",
+        "message": "Claim does not appear supported by linked evidence snippets",
+        "details": {
+          "claim_id": "cl_0",
+          "best_token_overlap": 0,
+          "best_coverage_ratio": 0.0
+        }
+      },
+      "failed_claim_statement": null,
+      "answer_len": 724,
+      "answer_preview": "- **TLDR**\n- For bonds with a coupon of less than 3% under the Basel maturity method, the risk weight for a residual maturity of 3 to 6 months is 0.40%, and for 6 to 12 months it is 0.70%.\n- The risk weight increases from 0.40% for the 3‑to‑6‑month band to 0.70% for the 6‑to‑12‑month band.\n- **Key F",
+      "node_latencies": {
+        "rewrite": 610.169921875,
+        "retrieve_and_critique": 1667.192138671875,
+        "revise_query": 1745.587646484375,
+        "synthesize_answer": 10477.274658203125
+      },
+      "token_usage": {
+        "prompt_tokens": 2252,
+        "completion_tokens": 486
+      }
+    },
+    {
+      "id": "q58",
+      "latency_ms": 27255.7,
+      "gate_passed": true,
+      "failure_reason": null,
+      "failed_claim_statement": null,
+      "answer_len": 1329,
+      "answer_preview": "",
+      "node_latencies": {
+        "rewrite": 644.78125,
+        "retrieve_and_critique": 624.6923828125,
+        "revise_query": 1147.7060546875,
+        "synthesize_answer": 24819.785400390625
+      },
+      "token_usage": {
+        "prompt_tokens": 1889,
+        "completion_tokens": 1206
+      }
+    }
+  ]
+}

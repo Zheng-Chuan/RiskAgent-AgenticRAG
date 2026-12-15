@@ -85,8 +85,8 @@ class LLMConfig(BaseSettings):
     api_key: SecretStr | None = Field(default=None, alias="LLM_API_KEY")
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    model: str = "deepseek-v4-pro"
-    fast_model: str = ""
+    model: str = "deepseek-v4.1-flash-1214"
+    fast_model: str = "deepseek-v4.1-flash-1214"
     provider: str = "openai_compatible"
 
     @property

@@ -1,116 +1,57 @@
-# RiskAgent-AgenticRAG Strategy
+# 项目方向与核心取舍（STRATEGY）
 
-## 1. 战略目标
+## 1. 核心目标
 
-把 `RiskAgent-AgenticRAG` 做成一个非常强的高可信 RAG 项目.  
-核心竞争力不是花哨的 Agent 编排.  
-核心竞争力是下面 6 件事.
+把 `RiskAgent-AgenticRAG` 打磨成一个经得起评测检验的金融高可信 RAG 系统。在合规与风控问答场景中，真正决定可用性的不是模型自主多步规划有多花哨，而是以下 5 件事：
 
-- 检索召回强
-- 证据链清楚
-- 评测可信
-- 回归可比较
-- 链路可观测
-- 范式可持续
+1. **检索召回准**：覆盖术语、缩写、条款编号与 PDF 表格数值。
+2. **证据链硬**：每段结论绑定 `chunk_id` 与原文片段，缺证据或数字无出处时宁可拦截。
+3. **规则门禁稳**：用确定性代码守住底线，不把发布判定交由主观模型打分。
+4. **评测可复现**：检索指标、生成指标、门禁拦截率与耗时/成本独立核算。
+5. **工程可运维**：精简容器体积（零本地 `torch` 依赖），Milvus Lite + Redis + k3s 开箱部署。
 
 ---
 
-## 2. 战略边界
+## 2. 做与不做
 
-### 2.1 我们要做什么
-
-- 做金融文档问答里的强检索和强召回
-- 做高可信回答和结构化证据链
-- 做 retrieval first 的评测和发布门禁
-- 做可复现的索引 评测 报告和回归
-- 做全链路可观测 (退化告警经评估后不做, 见 [RFC-002](./decisions/RFC-002-observability-full-chain-trace.md))
-- 选择性引入业界最新 RAG 范式 (第一轮 2026-08-25 收口; 第二轮 2026-10-19 收口, 见 [RFC-006](./decisions/RFC-006-frontier-gap-closing-roadmap.md))
-
-### 2.2 我们不做什么
-
-- 不做巨无霸 Agent 平台
-- 不做无边界工具扩展
-- 不做和检索召回关系很弱的功能堆砌
-- 不把系统演化成通用工作流编排产品
+| 我们坚持做的 | 我们主动不做的 |
+|---|---|
+| 固定 LangGraph 有限状态机作默认主链 | 不把自由 Tool-Calling 循环作为生产默认路径 |
+| 自研确定性三道门禁（Refusal / Evidence / Numeric） | 不用外部 `ragas` 库或 `LLMJudge` 做上线门禁裁决 |
+| 纯提示词/结构化工具做受控检索与数值查询 | 不做模型微调、SFT 或 RLHF 后训练组件 |
+| 规则分块 v2 + `pdfplumber` 表格提取 | 不使用高耗时、无统计收益的 LLM 语义分块 |
+| 保留历史负向实验与真实误杀数据 | 不隐藏召回短板或只挑满分样本对外展示 |
 
 ---
 
-## 3. 核心差异化
+## 3. 关键架构取舍与数据依据
 
-### 3.1 统一检索主链
+### 3.1 为什么生产默认 `AGENTIC_MODE=false`（Fixed Workflow vs Agentic Loop）
 
-- 统一主链便于评测和回归
-- 运行时不再切多套对外 mode
-- 复杂度压回同一条可验收链路
+2026-12-16 在 `deepseek-v4.1-flash-1214` 上进行的 20 题分层 A/B 对照给出明确结论：
+- `fixed_workflow`：Gate 通过率 **80.00%**，`Recall@5 = 0.7500`，延迟 `P50 = 4.64s`，平均消耗 **2,232.1 tokens/题**。
+- `agentic_rag`：虽然具备 `hybrid_search`、`numeric_risk_lookup`、RRF 合并与 1 轮自修复，在 `q25`、`q37`、`q54` 三道难题反超，但整体 Gate 通过率仅 **55.00%**（9 题被门禁拦截），`P50 = 7.14s`，平均消耗 **13,638.9 tokens/题（6.1 倍）**。
+- **取舍**：在金融问答这类“确定性高于探索性”的任务上，可控状态机比自由工具循环稳得多。项目保留 `agentic_rag_runner.py` 供实验和对照，生产维持 `AGENTIC_MODE=false`。
 
-### 3.2 证据优先
+### 3.2 为什么 `LLMJudge` 仅作辅助诊断（Deterministic Gates vs LLM-as-a-Judge）
 
-- 回答不是只有自然语言
-- 还要有 `citations` `claims` `evidence_set` `decision_log`
-- 后置 gate 负责把 refusal evidence numeric 这几类失败拦住
+30 题校准对比（`15 ok + 15 failed`）显示，独立 DeepSeek Judge 与确定性门禁的原始一致率为 `73.33% (22/30)`，但 **`Cohen κ = 0.0698`**（其中 15 条门禁拦截的回答里有 6 条被 Judge 放行）。这证明 LLM Judge 对“数字缺出处、词面支撑不足”过于宽容，因此代码中将其明确标记为 `gating_eligible=False`，线上拦截与发布门禁完全依赖确定性规则。
 
-### 3.3 评测先行
+### 3.3 为什么放弃重型预处理（Contextual Retrieval & LLM Chunking）
 
-- 检索和生成要分开评
-- 指标和报告必须可回放
-- 发布门禁依赖报告 而不是演示主观感受
+- **LLM 分块**：2026-10 干净归因评测显示各项指标略低于规则分块 v2，且大 PDF 串行分块耗时过长，已设为 `RISKAGENT_USE_LLM_CHUNKING=false`。
+- **Contextual Retrieval**：虽然在代码和索引 schema 中保留了 `context_brief` 与 `contextual_bm25_mode` 接口，但实测三类变体对当前 Embedding 与检索链没有带来足够净收益，默认维持 `off`。
+- **Summary / HyDE 权重**：k3s 生产配置将 `RISKAGENT_STEP3_SUMMARY_WEIGHT` 和 `HYDE_WEIGHT` 设为 `0.0`，避免低质量派生文本干扰 `query_rrf_score` 主序。
 
-### 3.4 范式前沿
+### 3.4 模型栈收敛：从复杂长推理到高性价比快模型
 
-- 项目期内追踪并选择性引入了学术界 2025-2026 RAG 范式: Contextual Retrieval (已实现默认关闭) / CRAG / TARG / SEAL-RAG 已落地, Agentic RAG 检索工具化已实现 (默认关闭), RAPTOR 评估后取消
-- 第二轮前沿对齐 (Phase 5, 2026-10): bootstrap 置信区间入评测与 gate / 长上下文基线对比 (rag_main 胜出) / PDF 表格感知解析入索引 (chunk_type=table, 已实证使仅存于表格的事实可检索) / Contextual Retrieval 三变体 A/B (终态: 生产默认 off). 2026-10-19 连同收尾项 (表格题入集 58/58, LLM 分块归因评测不采用, llm_brief 无显著收益) 一并收口, 见 [RFC-006](./decisions/RFC-006-frontier-gap-closing-roadmap.md)
-- 不盲目追新, 只引入能直接提升召回/精度/效率的范式
+经过多轮切换与对比，当前统一采用阿里云百炼 `deepseek-v4.1-flash-1214`（关闭思考模式 `enable_thinking=False`）+ `text-embedding-v4` (`dim=1024`) + 远程 `gte-rerank-v2`。实测 58 题全量 **P50 延迟从早期 20s+ 降至 3.94s**，同时保持 `0/58` 空回答、`numeric_consistency_score = 1.000` 与 `87.9%` 的严格门禁通过率。
 
 ---
 
-## 4. 2026 时间点的判断
+## 4. 下一步务实改进方向
 
-- 对这个项目最值钱的不是继续堆重型 agent 流程
-- 更值钱的是把 `qrels` `检索充分性判断` `索引一致性` `rerank` `领域评测` 做硬
-- Enhanced RAG 在很多真实场景下仍然比重型 agentic RAG 更稳 更便宜 更容易验收
-- 项目期内已吸收新范式的优点 (CRAG/TARG/SEAL-RAG 等), 未停留在 2023 年的 Advanced RAG 水平
-
----
-
-## 5. 已完成的投入 (第一轮, 2026-08-25 收口)
-
-### 5.1 第一优先级 (P0)
-
-- Contextual Retrieval: 已实现, 默认关闭 (Qwen3-Embedding-4B 下 briefs 稀释术语信号), 见 [RFC-003](./decisions/RFC-003-contextual-retrieval.md)
-- retrieval eval 从宽松 text 匹配升级到 chunk_id 级 evidence unit
-- 索引和 retriever cache 版本化一致性机制 (schema fingerprint 拆分)
-
-### 5.2 第二优先级 (P1)
-
-- CRAG 纠错检索: Self-RAG 升级为三档评估, ON/OFF/混合三组 A/B 数据闭环, 混合策略已上线生产 ([RFC-001](./decisions/RFC-001-retrieval-hardening-roadmap.md))
-- TARG 自适应门控: 简单查询跳过 fanout, 金融术语词表修复 12 题误判 ([RFC-001](./decisions/RFC-001-retrieval-hardening-roadmap.md))
-- 数值型问题上的 typed evidence 和 numeric gate
-- token latency budget 与降级策略
-
-### 5.3 可观测性 (跨阶段基础设施)
-
-- 全链路 trace: 每次请求的 rewrite -> retrieve -> critique -> revise -> synthesize -> validate 全过程可追踪
-- 检索诊断: dense/sparse/rerank/diversity 每个环节的延迟 返回数 过滤原因
-- 退化告警未实现 (收口决策: 不做, 质量退化依赖人工跑评测), 见 [RFC-002](./decisions/RFC-002-observability-full-chain-trace.md)
-
-### 5.4 第三优先级 (P2)
-
-- SEAL-RAG 替换式检索: capacity=5 预算制替换, 跨轮 dedup 修复后 50 题 0 重复 ([RFC-001](./decisions/RFC-001-retrieval-hardening-roadmap.md))
-- RAPTOR 递归摘要树: 已取消 (评测集无宏观题型, 收益无法验证)
-- Agentic RAG 范式迁移: 检索工具化阶段一已实现 (默认关闭), 完整迁移已取消, 见 [RFC-004](./decisions/RFC-004-agentic-rag-paradigm.md)
-
-### 5.5 范式落地时间线 (实际)
-
-P0-P2 计划于 2026 Q3 起排期, 实际全部在 2026-08-25 前完成闭环 (v10b gate 首次全绿 -> v10d 50/50 -> v10f 混合策略上线), 未启动方向 (RAPTOR / Agentic RAG 完整迁移 / 退化告警) 经评估后取消, 第一轮收口. 第二轮 (Phase 5 / RFC-006) 于 2026-10-06 重开, 四项主线 2026-10-18 落地, 收尾项 2026-10-19 完成, 第二轮收口.
-
-### 5.6 工程化部署与待决差距 (2026-12-06)
-
-- 交付收口: API 服务完成代理感知限流、`X-API-Key` 鉴权与 `debug.{latency_ms, token_usage, gates}` 透出, 并提供轻量级浅色主题合规证据链 SPA (`src/riskagent_agenticrag/api/static/`, 只做证据透明化展示, 不扩张通用平台功能); `k3s` 部署迁移至 `risk-rag` 命名空间并收敛为内嵌 Milvus Lite 3.2 (`RISKAGENT_USE_DOCKER_MILVUS=false`) + Traefik `/rag/` 网关
-- 诚实保留待决差距: `settings.features.agentic_mode` 生产默认保持 `false`; LLM-as-Judge 人工一致性校准 (Cohen's κ) 与间接提示词注入 (indirect prompt injection) 对抗用例待 2026-12-08 排期补齐; 存量 ~397 个 `ruff` 风格告警不阻塞主链与 CI
-
----
-
-## 6. 一句话战略口径
-
-`RiskAgent-AgenticRAG` 不是要做一个无边界 Agent 系统.  
-它要做的是一个在金融文档问答场景里 检索强 召回强 证据硬 评测硬 链路可观测 范式可持续 的顶级 RAG 项目.
+如果继续投入研发，优先级最高的不是增加更多 Agent 工具，而是：
+1. **补齐人工盲审基准**：由人工完成 `2026-12-16_bailian_flash1214_judge_calibration_30q_worksheet.json` 标注，建立真实的人机一致率参照。
+2. **提升表内检索与重排精度**：针对 `retrieval_recall_at_5 = 0.707` 和远程重排负增益（`-0.069`）现象，分析未命中题目与表格文本切分边界。
+3. **轻量语义验证**：探索低成本、确定性可控的局部 NLI 核验，降低 `evidence_not_supporting` 误伤并识别“词面重合但语义反转”的对抗样本。

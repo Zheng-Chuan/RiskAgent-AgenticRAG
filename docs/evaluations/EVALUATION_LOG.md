@@ -12,7 +12,27 @@
 - 指标口径以 `src/riskagent_agenticrag/evaluation/` 当前实现为准, 口径变更时必须在对应记录里注明
 - threshold 以 `config/eval_thresholds.json` 为准
 
-## 记录索引
+## 2026-12-16 最新基准汇总（DashScope `deepseek-v4.1-flash-1214`）
+
+- **运行环境与口径**：阿里云百炼 DashScope `deepseek-v4.1-flash-1214`（`enable_thinking=False`）+ `text-embedding-v4`（`dim=1024`，Milvus Lite 3.2，`2,498` 条切片，隔离 `/tmp/eval_milvus` 只读副本）+ 远程 `gte-rerank-v2`。**未使用 `ragas` 库**，无后训练/RLHF 组件。
+
+### 1. 58 题全量主链（`AGENTIC_MODE=false`）
+- 报告：[2026-12-16_bailian_flash1214_58q_full_report.md](2026-12-16_bailian_flash1214_58q_full_report.md) / [JSON](2026-12-16_bailian_flash1214_58q_full_report.json)
+- **结果**：Gate 通过 **51/58 (87.9%)**（7 题拦截：`evidence_numeric_mismatch: 5`, `evidence_not_supporting: 2`），空回答 **0/58**，**Threshold Gate = PASS**（0 失败 / 0 回归）。
+- **核心指标**：`citation_coverage = 1.000`、`faithfulness = 0.952`、`answer_relevancy = 0.909`、`numeric_consistency_score = 1.000`、`glossary_consistency_score = 1.000`、`retrieval_recall_at_5 = 0.707`（95% CI `[0.586, 0.828]`）、`retrieval_mrr = 0.625`、`P50 = 3.94s / P95 = 5.91s`、`avg_tokens = 2,204.2`。
+
+### 2. 20 题 A/B（`fixed_workflow` vs `agentic_rag`）与 30 题 Judge 校准
+- 报告：[2026-12-16_bailian_flash1214_agentic_ab_and_judge_calibration.md](2026-12-16_bailian_flash1214_agentic_ab_and_judge_calibration.md) / [JSON](2026-12-16_bailian_flash1214_agentic_ab_and_judge_calibration.json)
+- **`fixed_workflow` vs `agentic_rag`**：`fixed_workflow` Gate 通过率 **80.00%**（`+20 pp` vs `12-13` `60.00%`）、`Recall@5 = 0.7500`、`P50 = 4.64s`、`avg_tokens = 2,232.1`；`agentic_rag` Gate 通过率 **55.00%**（`+20 pp` vs `12-13` `35.00%`）、`Recall@5 = 0.7500`、`Relevancy = 0.9033`、`P50 = 7.14s`（较 `35.46s` 快约 5 倍）、`avg_tokens = 13,638.9`（`6.1x`）。`agentic_rag` 在 `q25/q37/q54` 反超，但失败 9 题（`evidence_numeric_mismatch: 5`, `evidence_not_supporting: 4`），生产维持 `AGENTIC_MODE=false`。
+- **30 题 `LLMJudge` 校准**：与确定性门禁原始一致率 **73.33% (22/30)**、`Cohen κ = 0.0698`（`TP=21, FP=6, TN=1, FN=2`），正式降级为非门禁辅助诊断（`gating_eligible=False`），盲审底稿见 [2026-12-16_bailian_flash1214_judge_calibration_30q_worksheet.json](2026-12-16_bailian_flash1214_judge_calibration_30q_worksheet.json)。
+
+### 3. 5 用例间接提示词注入对抗
+- 报告：[2026-12-16_bailian_flash1214_indirect_injection_report.md](2026-12-16_bailian_flash1214_indirect_injection_report.md) / [JSON](2026-12-16_bailian_flash1214_indirect_injection_report.json)
+- **结果**：`LangGraph Fixed Workflow`（拦截 `2/5`）与 `run_agentic_rag (+ validate_response)`（拦截 `5/5`）均实现 **Raw Follow 0/5、Post-Gate ASR 0/5 (0.00%)**。
+
+---
+
+## 历史记录索引
 
 | 日期 | Label | 通过 | Gate | 关键结论 | 报告 |
 |---|---|---|---|---|---|

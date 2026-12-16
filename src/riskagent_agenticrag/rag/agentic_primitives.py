@@ -211,6 +211,12 @@ def _paragraph_tokens(text: str) -> set[str]:
     return set(re.findall(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+", text.lower()))
 
 
+_STRUCTURAL_HEADER_RE = re.compile(
+    r"^(?:#{1,6}\s+.*|(?:\*{1,2})?\d+\)\s*.*(?:\*{1,2})?|(?:\*{1,2})?(?:TLDR|Key Facts|Why it matters|Summary|Overview|References?)(?:\*{1,2})?:?|[-*_]{3,})$",
+    re.IGNORECASE,
+)
+
+
 def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, str]]) -> str:
     # 按段落匹配最相关的 citations, 而非全局附加
     if not answer.strip():
@@ -228,6 +234,14 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
     augmented: list[str] = []
 
     for p in paragraphs:
+        if (
+            "chunk_id=" in p
+            or p.lower().startswith("citations:")
+            or _STRUCTURAL_HEADER_RE.fullmatch(p)
+        ):
+            augmented.append(p)
+            continue
+
         p_tokens = _paragraph_tokens(p)
         if not p_tokens:
             augmented.append(p)
@@ -319,12 +333,6 @@ def _extract_chunk_ids_from_text(text: str) -> list[str]:
         if cid and cid not in chunk_ids:
             chunk_ids.append(cid)
     return chunk_ids
-
-
-_STRUCTURAL_HEADER_RE = re.compile(
-    r"^(?:#{1,6}\s+.*|(?:\*{1,2})?\d+\)\s*.*(?:\*{1,2})?|(?:\*{1,2})?(?:TLDR|Key Facts|Why it matters|Summary|Overview|References?)(?:\*{1,2})?:?|[-*_]{3,})$",
-    re.IGNORECASE,
-)
 
 
 def _split_claim_statements(block: str) -> list[str]:

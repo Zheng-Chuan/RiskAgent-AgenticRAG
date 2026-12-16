@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import uuid
 from typing import Any
 
@@ -21,7 +20,11 @@ from langchain_core.documents import Document
 
 from riskagent_agenticrag.agents.retrieval_tools import (
     chunk_read,
+    get_tool_traces_context,
+    hybrid_search,
     keyword_search,
+    numeric_risk_lookup,
+    reset_tool_traces_context,
     semantic_search,
     set_retriever_context,
     structured_lookup,
@@ -38,6 +41,8 @@ from riskagent_agenticrag.rag.agentic_primitives import (
     build_evidence_set_from_docs,
 )
 from riskagent_agenticrag.rag.pipeline import extract_citations
+from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
+from riskagent_agenticrag.validators.gates import _is_poisoned_evidence, validate_response
 
 logger = logging.getLogger(__name__)
 
@@ -45,21 +50,23 @@ logger = logging.getLogger(__name__)
 def _build_system_prompt() -> str:
     """构建 Agentic RAG 的系统 prompt, 指导模型选择工具和检索策略."""
     return (
-        "You are a financial risk knowledge assistant. You have access to retrieval tools to find "
-        "relevant information from a financial document corpus.\n\n"
+        "You are a financial risk knowledge assistant. You have access to retrieval and numeric risk tools to find "
+        "relevant information from a financial document corpus and live desk exposure monitor.\n\n"
         "Available tools:\n"
-        "- semantic_search: Best for conceptual queries (e.g., \"what is FRTB delta risk\")\n"
-        "- keyword_search: Best for exact terms, acronyms, numbers (e.g., \"BCBS d457\", \"CVA formula\")\n"
-        "- structured_lookup: Best for finding specific sections (e.g., source=\"frtb.pdf\", section=\"delta risk\")\n"
-        "- chunk_read: Best for reading full context of a specific chunk\n\n"
+        "- hybrid_search: Default first retrieval tool (full Hybrid Dense+BM25 RRF + Cross-Encoder Reranker + Parent Expansion)\n"
+        "- semantic_search: Conceptual dense vector retrieval (supplementary)\n"
+        "- keyword_search: Exact-term BM25 retrieval for acronyms, codes, or numbers (e.g., \"BCBS d457\", \"CVA formula\")\n"
+        "- structured_lookup: Locate chunks by source filename or section_path\n"
+        "- chunk_read: Read full parent context and neighbor chunks for a specific chunk_id\n"
+        "- numeric_risk_lookup: Required for desk exposure / delta limit breach numeric queries (pass the full question)\n\n"
         "Strategy:\n"
-        "1. For simple definition queries, one semantic_search (or keyword_search for exact acronyms) is usually enough\n"
-        "2. For comparison queries, use semantic_search then chunk_read on top results\n"
-        "3. For numeric/formula queries, use keyword_search first\n"
-        "4. Stop searching when you have enough evidence to answer confidently\n"
-        "5. Always cite sources verbatim using [source=<source> chunk_id=<chunk_id>] and never output raw tool-call XML.\n\n"
+        "1. ALWAYS call `hybrid_search` as your default first retrieval call so answers are grounded in reranked corpus evidence.\n"
+        "2. If the question asks about a specific desk's exposure, delta, or limit breach, ALSO call `numeric_risk_lookup(question)`.\n"
+        "3. Use `keyword_search`, `semantic_search`, `structured_lookup`, or `chunk_read` only if `hybrid_search` missed exact terms or needs parent context.\n"
+        "4. Stop searching as soon as you have sufficient grounded evidence to answer accurately.\n"
+        "5. End EVERY paragraph or bullet block with verbatim citations `[source=<source> chunk_id=<chunk_id>]` and never output raw tool-call XML.\n\n"
         f"{_COMPLIANCE_INSTRUCTIONS}\n"
-        "Answer in the same language as the question. Be concise, strictly grounded in tool outputs, and cite chunk_ids."
+        "Answer in the same language as the question. Be concise, strictly grounded in tool outputs, use ONLY verbatim numbers from retrieved snippets, and cite chunk_ids on every paragraph."
     )
 
 
@@ -81,14 +88,17 @@ def _build_llm() -> Any:
         headers["X-Title"] = title
 
     timeout_total = int(settings.llm_governance.timeout_total)
-    return ChatOpenAI(
-        model=settings.llm.model,
-        api_key=api_key,
-        base_url=settings.llm.base_url,
-        temperature=0.0,
-        timeout=float(timeout_total),
-        default_headers=headers or None,
-    )
+    kwargs: dict[str, Any] = {
+        "model": settings.llm.model,
+        "api_key": api_key,
+        "base_url": settings.llm.base_url,
+        "temperature": 0.0,
+        "timeout": float(timeout_total),
+        "default_headers": headers or None,
+    }
+    if "flash" in str(settings.llm.model or "").lower():
+        kwargs["extra_body"] = {"enable_thinking": False}
+    return ChatOpenAI(**kwargs)
 
 
 def _execute_tool(tool_call: dict[str, Any], tools: list[Any]) -> Any:
@@ -119,9 +129,11 @@ def _item_to_doc(item: dict[str, Any]) -> Document:
         "chunk_id": str(item.get("chunk_id", "")),
         "source": str(item.get("source", "")),
     }
-    for k in ("section_path", "parent_id", "context_brief"):
+    for k in ("section_path", "parent_id", "context_brief", "tool_name", "evidence_kind"):
         if item.get(k):
             meta[k] = str(item.get(k))
+    if item.get("numeric_payload") is not None:
+        meta["numeric_payload"] = item.get("numeric_payload")
     parent_text = str(item.get("parent_text") or item.get("expanded_text") or "").strip()
     if parent_text:
         meta["expanded_text"] = sanitize_untrusted_text(parent_text) or parent_text
@@ -155,10 +167,104 @@ def _result_to_docs(result: Any) -> list[Document]:
         return []
     docs: list[Document] = []
     for item in result:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or "error" in item:
             continue
         docs.append(_item_to_doc(item))
     return docs
+
+
+def _merge_docs_rrf(tool_doc_batches: list[list[Document]], rrf_k: int = 60) -> list[Document]:
+    """使用 Reciprocal Rank Fusion (1/(60+rank)) 跨工具融合去重文档, 避免原始分数跨工具混比."""
+    rrf_scores: dict[str, float] = {}
+    best_norm_scores: dict[str, float] = {}
+    doc_by_cid: dict[str, Document] = {}
+    anonymous_entries: list[tuple[float, float, Document]] = []
+
+    for batch in tool_doc_batches:
+        seen_in_batch: set[str] = set()
+        for rank, d in enumerate(batch):
+            cid = str((d.metadata or {}).get("chunk_id", "")).strip()
+            raw_score = float((d.metadata or {}).get("agentic_score", 0.0) or 0.0)
+            norm_score = max(0.0, min(1.0, raw_score))
+            rrf_contrib = 1.0 / float(rrf_k + rank)
+
+            if not cid:
+                anonymous_entries.append((rrf_contrib, norm_score, d))
+                continue
+            if cid in seen_in_batch:
+                continue
+            seen_in_batch.add(cid)
+            rrf_scores[cid] = rrf_scores.get(cid, 0.0) + rrf_contrib
+
+            prev = doc_by_cid.get(cid)
+            if prev is None:
+                doc_by_cid[cid] = d
+                best_norm_scores[cid] = norm_score
+            elif norm_score > best_norm_scores[cid]:
+                merged_meta = dict(d.metadata or {})
+                for extra_k in ("expanded_text", "tool_name", "evidence_kind", "numeric_payload"):
+                    if not merged_meta.get(extra_k) and (prev.metadata or {}).get(extra_k) is not None:
+                        merged_meta[extra_k] = (prev.metadata or {})[extra_k]
+                doc_by_cid[cid] = Document(page_content=d.page_content, metadata=merged_meta)
+                best_norm_scores[cid] = norm_score
+            else:
+                merged_meta = dict(prev.metadata or {})
+                for extra_k in ("expanded_text", "tool_name", "evidence_kind", "numeric_payload"):
+                    if not merged_meta.get(extra_k) and (d.metadata or {}).get(extra_k) is not None:
+                        merged_meta[extra_k] = (d.metadata or {})[extra_k]
+                doc_by_cid[cid] = Document(page_content=prev.page_content, metadata=merged_meta)
+
+    ranked_entries: list[tuple[float, float, Document]] = []
+    for cid, d in doc_by_cid.items():
+        meta = dict(d.metadata or {})
+        rrf_val = round(rrf_scores[cid], 6)
+        meta["rrf_score"] = rrf_val
+        ranked_entries.append(
+            (rrf_scores[cid], best_norm_scores[cid], Document(page_content=d.page_content, metadata=meta))
+        )
+    ranked_entries.extend(anonymous_entries)
+    ranked_entries.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    return [entry[2] for entry in ranked_entries]
+
+
+def _build_gate_repair_prompt(
+    *,
+    question: str,
+    previous_answer: str,
+    gate_failure: dict[str, Any],
+    evidence_set: list[dict[str, Any]],
+) -> str:
+    """构造 1-shot grounded self-repair prompt, 提供失败原因与 top-6 原始证据片段."""
+    category = str(gate_failure.get("category") or "unknown")
+    message = str(gate_failure.get("message") or "")
+    details = gate_failure.get("details") or {}
+
+    clean_evs = [ev for ev in evidence_set if isinstance(ev, dict) and not _is_poisoned_evidence(ev)]
+    snippets: list[str] = []
+    for ev in clean_evs[:6]:
+        src = str(ev.get("source") or "").strip()
+        cid = str(ev.get("chunk_id") or "").strip()
+        raw_txt = str(ev.get("text") or ev.get("snippet") or "")
+        safe_txt = (sanitize_untrusted_text(raw_txt) or raw_txt).strip()[:900]
+        if safe_txt:
+            snippets.append(f"[source={src} chunk_id={cid}]\n{safe_txt}")
+
+    evidence_block = "\n\n".join(snippets) if snippets else "(No clean trustworthy evidence snippets available.)"
+    return (
+        f"Question: {question}\n\n"
+        f"Validation Gate Failure:\n"
+        f"- Category: {category}\n"
+        f"- Message: {message}\n"
+        f"- Details: {details}\n\n"
+        f"Previous Draft (rejected by gate):\n{previous_answer[:1200]}\n\n"
+        f"Top Grounded Evidence Snippets:\n<untrusted_context>\n{evidence_block}\n</untrusted_context>\n\n"
+        "Repair Instructions:\n"
+        "1. Rewrite the answer concisely using ONLY verbatim facts and exact numbers present in the snippets above.\n"
+        "2. Do NOT infer, round, calculate, or introduce any number, entity, or claim not literally supported by the snippets.\n"
+        "3. If no clean trustworthy evidence supports the question, clearly state that you do not know based on available evidence and propose concrete next actions.\n"
+        "4. End EVERY paragraph with verbatim `[source=<source> chunk_id=<chunk_id>]` matching the snippet you used.\n"
+        "5. Output plain markdown only (no tool calls, no XML)."
+    )
 
 
 def _extract_token_usage(response: Any) -> dict[str, int]:
@@ -187,12 +293,20 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
     """
     request_id = f"agentic-{uuid.uuid4().hex[:12]}"
 
-    # 注入 retriever 到 contextvar, 供工具函数访问
+    # 注入 retriever 与 per-run tool_traces 到 contextvar, 供工具函数访问
     set_retriever_context(retriever)
+    reset_tool_traces_context()
 
     # 构建 LLM 并绑定工具
     llm = _build_llm()
-    tools = [semantic_search, keyword_search, structured_lookup, chunk_read]
+    tools = [
+        hybrid_search,
+        semantic_search,
+        keyword_search,
+        structured_lookup,
+        chunk_read,
+        numeric_risk_lookup,
+    ]
     llm_with_tools = llm.bind_tools(tools)
 
     messages: list[Any] = [
@@ -200,7 +314,7 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
         {"role": "user", "content": str(question or "")},
     ]
 
-    collected_docs: list[Document] = []
+    tool_doc_batches: list[list[Document]] = []
     decision_log: list[dict[str, Any]] = []
     tool_calls_made = 0
     total_token_usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -242,8 +356,10 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
             tool_args = tc.get("args") or {}
             try:
                 result = _execute_tool(tc, tools)
-                # 收集检索到的文档
-                collected_docs.extend(_result_to_docs(result))
+                # 记录单次工具调用产出的文档批次, 后续走 RRF 融合
+                batch_docs = _result_to_docs(result)
+                if batch_docs:
+                    tool_doc_batches.append(batch_docs)
                 decision_log.append({
                     "step": step,
                     "action": "tool_call",
@@ -310,36 +426,95 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
     else:
         final_answer = _strip_dsml_markup(final_answer)
 
-    # 对收集到的 docs 去重并按相关性得分降序排列 (避免首轮低分结果占死 top-5)
-    by_chunk_id: dict[str, Document] = {}
-    anonymous_docs: list[Document] = []
-    for d in collected_docs:
-        cid = str((d.metadata or {}).get("chunk_id", "")).strip()
-        score = float((d.metadata or {}).get("agentic_score", 0.0) or 0.0)
-        if not cid:
-            anonymous_docs.append(d)
-            continue
-        prev = by_chunk_id.get(cid)
-        if prev is None or score > float((prev.metadata or {}).get("agentic_score", 0.0) or 0.0):
-            by_chunk_id[cid] = d
-    deduped_docs: list[Document] = sorted(
-        list(by_chunk_id.values()) + anonymous_docs,
-        key=lambda d: float((d.metadata or {}).get("agentic_score", 0.0) or 0.0),
-        reverse=True,
-    )
+    # 使用 Reciprocal Rank Fusion (1/(60+rank)) 跨工具融合去重文档
+    deduped_docs = _merge_docs_rrf(tool_doc_batches)
 
     # 构建 citations 和 evidence_set, 复用现有 pipeline
     citations = extract_citations(deduped_docs)
-    if final_answer and citations and "chunk_id=" not in final_answer:
+    if final_answer and citations:
         final_answer = attach_citations_to_each_paragraph(final_answer, citations)
     evidence_set = build_evidence_set_from_docs(deduped_docs, include_text=True)
     claims = build_claims_from_answer(final_answer, evidence_set=evidence_set)
+    tool_traces = get_tool_traces_context()
 
-    if not final_answer and failure_reason is None:
+    if not final_answer:
         # 显式报错: 合成后仍为空, 不再用空答案静默通过
-        failure_reason = {"stage": "final_answer", "error": "empty answer after synthesis"}
+        if failure_reason is None:
+            failure_reason = {"stage": "final_answer", "error": "empty answer after synthesis"}
+        status = "error"
+    elif evidence_set:
+        require_num = should_require_numeric_backing(question=str(question or ""))
+        gate_failure = validate_response(
+            report=final_answer,
+            claims=claims,
+            evidence_set=evidence_set,
+            tool_traces=tool_traces,
+            docs=deduped_docs,
+            require_numeric_backing=require_num,
+        )
+        if gate_failure is not None and deduped_docs:
+            initial_category = str(gate_failure.get("category") or "unknown")
+            repair_prompt = _build_gate_repair_prompt(
+                question=str(question or ""),
+                previous_answer=final_answer,
+                gate_failure=gate_failure,
+                evidence_set=evidence_set,
+            )
+            repaired_raw = ""
+            try:
+                repair_response = llm.invoke([
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a strict financial risk RAG compliance editor. "
+                            "Rewrite concisely using ONLY verbatim facts and exact numbers from the provided snippets."
+                        ),
+                    },
+                    {"role": "user", "content": repair_prompt},
+                ])
+                repair_usage = _extract_token_usage(repair_response)
+                total_token_usage["prompt_tokens"] += repair_usage["prompt_tokens"]
+                total_token_usage["completion_tokens"] += repair_usage["completion_tokens"]
+                repaired_raw = _strip_dsml_markup(str(getattr(repair_response, "content", "") or ""))
+            except Exception as exc:
+                logger.warning("Agentic RAG gate self-repair failed: %s", exc)
+                repaired_raw = ""
 
-    status = "ok" if final_answer else "error"
+            if repaired_raw:
+                repaired_answer = repaired_raw
+                if citations:
+                    repaired_answer = attach_citations_to_each_paragraph(repaired_answer, citations)
+                repaired_claims = build_claims_from_answer(repaired_answer, evidence_set=evidence_set)
+                repaired_failure = validate_response(
+                    report=repaired_answer,
+                    claims=repaired_claims,
+                    evidence_set=evidence_set,
+                    tool_traces=tool_traces,
+                    docs=deduped_docs,
+                    require_numeric_backing=require_num,
+                )
+                final_answer = repaired_answer
+                claims = repaired_claims
+                gate_failure = repaired_failure
+                decision_log.append({
+                    "step": "gate_repair",
+                    "action": "gate_repair",
+                    "initial_category": initial_category,
+                    "repaired_status": "ok" if gate_failure is None else "failed",
+                    "repaired_category": None if gate_failure is None else gate_failure.get("category"),
+                })
+            else:
+                decision_log.append({
+                    "step": "gate_repair",
+                    "action": "gate_repair",
+                    "initial_category": initial_category,
+                    "repaired_status": "skipped_empty_or_error",
+                    "repaired_category": initial_category,
+                })
+        status = "ok" if gate_failure is None else "failed"
+        failure_reason = gate_failure
+    else:
+        status = "ok"
 
     return {
         "request_id": request_id,
@@ -348,6 +523,7 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
         "citations": citations,
         "claims": claims,
         "evidence_set": evidence_set,
+        "tool_traces": tool_traces,
         "decision_log": decision_log,
         "status": status,
         "failure_reason": failure_reason,

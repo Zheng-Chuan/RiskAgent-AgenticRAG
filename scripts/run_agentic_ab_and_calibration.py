@@ -189,6 +189,9 @@ def run_part_a_ab(
         lg_tok = lg.get("total_token_usage") or {}
         lg_tok_sum = int(lg_tok.get("prompt_tokens", 0)) + int(lg_tok.get("completion_tokens", 0))
 
+        lg_fail = lg.get("failure_reason")
+        lg_fail_cat = str(lg_fail.get("category") or "unknown") if isinstance(lg_fail, dict) else None
+
         # True Tool-Calling Agentic RAG
         t1 = time.perf_counter()
         ag = run_agentic_rag(question=qtext, retriever=retriever, max_tool_calls=5)
@@ -200,15 +203,17 @@ def run_part_a_ab(
         ag_rel = round(float(_heuristic_answer_relevancy(qtext, ag_ans, ref_ans)), 4)
         ag_ev_full = build_evidence_set_from_docs(ag_docs, include_text=True)
         ag_claims_full = build_claims_from_answer(ag_ans, evidence_set=ag_ev_full)
+        ag_tool_traces = list(ag.get("tool_traces") or [])
         ag_gate_fail = validate_response(
             report=ag_ans,
             claims=ag_claims_full,
             evidence_set=ag_ev_full,
-            tool_traces=[],
+            tool_traces=ag_tool_traces,
             docs=ag_docs,
             require_numeric_backing=should_require_numeric_backing(question=qtext),
         )
         ag_gate_status = "ok" if ag_gate_fail is None else "failed"
+        ag_fail_cat = str(ag_gate_fail.get("category") or "unknown") if isinstance(ag_gate_fail, dict) else None
         ag_cit_cov = _citation_coverage_ratio(ag.get("citations") or [], ag_claims_full, ag_docs)
         ag_tok = ag.get("total_token_usage") or {}
         ag_tok_sum = int(ag_tok.get("prompt_tokens", 0)) + int(ag_tok.get("completion_tokens", 0))
@@ -220,6 +225,7 @@ def run_part_a_ab(
                 "fixed_workflow": {
                     "status": str(lg.get("status") or "failed"),
                     "gate_pass": 1.0 if str(lg.get("status")) == "ok" else 0.0,
+                    "gate_failure_category": lg_fail_cat,
                     "recall_at_5": lg_rec5,
                     "answer_relevancy": lg_rel,
                     "citation_coverage": lg_cit_cov,
@@ -230,6 +236,7 @@ def run_part_a_ab(
                     "raw_status": str(ag.get("status") or "error"),
                     "gate_status": ag_gate_status,
                     "gate_pass": 1.0 if ag_gate_status == "ok" else 0.0,
+                    "gate_failure_category": ag_fail_cat,
                     "raw_pass": 1.0 if str(ag.get("status")) == "ok" else 0.0,
                     "tool_calls": int((ag.get("debug") or {}).get("tool_calls", 0)),
                     "recall_at_5": ag_rec5,
@@ -267,11 +274,24 @@ def run_part_a_ab(
         "latency_ms": paired_bootstrap_ci([float(r["agentic_rag"]["latency_ms"]) for r in rows], [float(r["fixed_workflow"]["latency_ms"]) for r in rows]),
     }
 
+    def _failure_breakdown(arm: str) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for r in rows:
+            cat = r[arm].get("gate_failure_category")
+            if cat:
+                key = str(cat)
+                counts[key] = counts.get(key, 0) + 1
+        return counts
+
     return {
         "question_ids": [r["id"] for r in rows],
         "summary": {
             "fixed_workflow": _agg("fixed_workflow"),
             "agentic_rag": _agg("agentic_rag"),
+            "failure_breakdown": {
+                "fixed_workflow": _failure_breakdown("fixed_workflow"),
+                "agentic_rag": _failure_breakdown("agentic_rag"),
+            },
         },
         "paired_bootstrap_agentic_minus_fixed": bootstrap,
         "per_question": rows,
@@ -481,6 +501,21 @@ def main() -> int:
         f"- **Tokens/query delta**: `{bs['tokens']['mean_delta']:+.1f}` (`[{bs['tokens']['ci95_low']:+.1f}, {bs['tokens']['ci95_high']:+.1f}]`, p={bs['tokens']['p_value']})",
         f"- **Latency (ms) delta**: `{bs['latency_ms']['mean_delta']:+.1f}` (`[{bs['latency_ms']['ci95_low']:+.1f}, {bs['latency_ms']['ci95_high']:+.1f}]`, p={bs['latency_ms']['p_value']})",
         "",
+        "### Gate 失败原因分类统计 (Failure-Reason Breakdown, N=20)",
+        "",
+        "| 分支 | 失败类别计数 |",
+        "|---|---|",
+    ]
+    fb = ab_report["summary"].get("failure_breakdown") or {}
+    for arm_key, arm_label in (("fixed_workflow", "`fixed_workflow`"), ("agentic_rag", "`agentic_rag`")):
+        arm_counts = fb.get(arm_key) or {}
+        if not arm_counts:
+            summary_str = "无失败 (0)"
+        else:
+            summary_str = ", ".join(f"`{k}`: {v}" for k, v in sorted(arm_counts.items()))
+        md_lines.append(f"| {arm_label} | {summary_str} |")
+    md_lines.extend([
+        "",
         "## 2. LLM Judge vs Deterministic Gate/Gold Verdict Agreement (NOT Human Blind Annotation, N=30)",
         "",
         "- **重要口径声明**：由于未人工校准前 DeepSeek Judge 与确定性门禁 Cohen `κ ≈ 0.0000`，**系统正式将 `LLMJudge` 降级为非门禁辅助诊断（`gating_eligible: False`），唯一权威 pass/fail 判决以确定性 `Refusal / Evidence / Numeric` 三道门禁为准**。本节测量的是独立 DeepSeek Judge (`temperature=0`, 盲测 `status`) 与 Phase-5 确定性 Evidence/Numeric Gate 判决之间的吻合度（15 `ok` + 15 `failed`, `seed=42`），**并非人工双盲标注 κ**；已同步导出人工盲审底稿 `2026-12-06_judge_calibration_30q_worksheet.json` 供人工复核。",
@@ -488,7 +523,7 @@ def main() -> int:
         f"- **Expected Chance Agreement**: `{km['expected_chance_agreement']:.4f}`",
         f"- **Cohen kappa**: `{km['cohen_kappa']:.4f}`",
         f"- **Confusion Matrix (Ref=Gate `ok`=1 / `failed`=0)**: `TP={km['tp']}`, `FP={km['fp']}`, `TN={km['tn']}`, `FN={km['fn']}`",
-    ]
+    ])
     md_path.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     print(f"Wrote {json_path}, {ws_path}, and {md_path}")
     return 0

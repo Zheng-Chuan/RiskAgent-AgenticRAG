@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import contextvars
+import uuid
 from typing import Any
 
 from langchain_core.documents import Document
@@ -23,6 +24,11 @@ from riskagent_agenticrag.rag.utils import tokenize
 
 # contextvar: 保存当前 retriever, 工具执行时从中获取内部组件
 _retriever_ctx: contextvars.ContextVar[Any] = contextvars.ContextVar("agentic_rag_retriever")
+# contextvar: 保存当前 run 的结构化风险工具调用轨迹
+_tool_traces_ctx: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.ContextVar(
+    "agentic_rag_tool_traces",
+    default=None,
+)
 
 
 def set_retriever_context(retriever: Any) -> None:
@@ -31,6 +37,18 @@ def set_retriever_context(retriever: Any) -> None:
     runner 在执行 agent loop 前调用此函数, 把构建好的 retriever 注入 context.
     """
     _retriever_ctx.set(retriever)
+
+
+def reset_tool_traces_context() -> list[dict[str, Any]]:
+    """重置当前 run 的 tool_traces context 并返回列表引用."""
+    traces: list[dict[str, Any]] = []
+    _tool_traces_ctx.set(traces)
+    return traces
+
+
+def get_tool_traces_context() -> list[dict[str, Any]]:
+    """读取当前 run 已收集的 tool_traces 副本."""
+    return list(_tool_traces_ctx.get() or [])
 
 
 def _get_retriever() -> Any:
@@ -99,9 +117,11 @@ def _doc_to_dict(d: Document, score: float | None = None) -> dict[str, Any]:
     }
     if score is not None:
         out["score"] = float(score)
-    for k in ("section_path", "parent_id", "context_brief", "expanded_text"):
+    for k in ("section_path", "parent_id", "context_brief", "expanded_text", "tool_name", "evidence_kind"):
         if meta.get(k):
             out[k] = str(meta.get(k))
+    if meta.get("numeric_payload") is not None:
+        out["numeric_payload"] = meta.get("numeric_payload")
     for k in ("start_index", "start_line", "end_line", "page"):
         if meta.get(k) is not None:
             try:
@@ -114,6 +134,26 @@ def _doc_to_dict(d: Document, score: float | None = None) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 工具实现
 # ---------------------------------------------------------------------------
+
+@tool
+def hybrid_search(query: str, top_k: int = 5) -> list[dict]:
+    """使用完整生产检索链路 (Hybrid Dense+BM25 RRF + Cross-Encoder Reranker + Parent Expansion) 检索文档.
+
+    Args:
+        query: 查询文本
+        top_k: 返回数量
+
+    Returns:
+        文档列表, 每个包含 chunk_id, text, source, score
+    """
+    retriever = _get_retriever()
+    docs = list(retriever.invoke(query) or [])
+    k = max(1, int(top_k))
+    return [
+        _doc_to_dict(d, score=round(1.0 / (rank + 1), 4))
+        for rank, d in enumerate(docs[:k])
+    ]
+
 
 @tool
 def semantic_search(query: str, top_k: int = 5) -> list[dict]:
@@ -132,11 +172,17 @@ def semantic_search(query: str, top_k: int = 5) -> list[dict]:
         return []
     docs = list(dense.invoke(query))
     k = max(1, int(top_k))
+    top_docs = docs[:k]
+    raw_scores = [float((d.metadata or {}).get("dense_score", 0.0) or 0.0) for d in top_docs]
+    max_s = max(raw_scores, default=0.0)
+    min_s = min(raw_scores, default=0.0)
     out: list[dict] = []
-    for d in docs[:k]:
-        meta = d.metadata or {}
-        score = float(meta.get("dense_score", 0.0))
-        out.append(_doc_to_dict(d, score=score))
+    for d, raw_s in zip(top_docs, raw_scores, strict=True):
+        if max_s > 1.0:
+            norm_s = ((raw_s - min_s) / (max_s - min_s)) if max_s > min_s else 1.0
+        else:
+            norm_s = max(0.0, min(1.0, raw_s))
+        out.append(_doc_to_dict(d, score=round(norm_s, 6)))
     return out
 
 
@@ -275,3 +321,48 @@ def chunk_read(chunk_id: str) -> dict:
     if parent_doc is not None:
         out["parent_text"] = str(parent_doc.page_content or "")[:1000]
     return out
+
+
+@tool
+def numeric_risk_lookup(question: str) -> list[dict]:
+    """查询结构化交易台风险敞口与 delta 限额突破数据.
+
+    当问题包含特定 desk (如 desk FX_OPT)、delta limit 和可选日期 (YYYY-MM-DD) 时调用此工具.
+
+    Args:
+        question: 原始风险查询问题
+
+    Returns:
+        包含结构化工具结果文档的列表; 未匹配结构化请求时返回空列表, 失败时返回包含 error 的单元素列表
+    """
+    from riskagent_agenticrag.agents.data_agent import (
+        extract_structured_request,
+        run_data_agent,
+        tool_output_to_document,
+    )
+
+    req = extract_structured_request(
+        question=question,
+        request_id=f"agentic-tool-{uuid.uuid4().hex[:8]}",
+    )
+    if req is None:
+        return []
+    tool_output, tool_trace, tool_failure = run_data_agent(req)
+    serialized_trace = (
+        tool_trace.model_dump() if hasattr(tool_trace, "model_dump") else tool_trace.dict()
+    )
+    traces = _tool_traces_ctx.get()
+    if traces is not None:
+        traces.append(serialized_trace)
+    if tool_failure is not None:
+        failure_dict = (
+            tool_failure.model_dump() if hasattr(tool_failure, "model_dump") else tool_failure.dict()
+        )
+        return [
+            {
+                "error": str(failure_dict.get("message") or "tool invocation failed"),
+                "details": failure_dict,
+            }
+        ]
+    tool_doc = tool_output_to_document(tool_output=tool_output, tool_trace=tool_trace)
+    return [_doc_to_dict(tool_doc, score=1.0)]

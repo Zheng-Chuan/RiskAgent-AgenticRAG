@@ -301,3 +301,44 @@ def test_chunk_read_not_found_returns_empty():
 
     result = chunk_read.invoke({"chunk_id": "nonexistent"})
     assert result == {}
+
+
+@pytest.mark.unit
+def test_hybrid_search_and_numeric_risk_lookup():
+    """hybrid_search 应调用完整 retriever 并返回 rank RRF 分数; numeric_risk_lookup 应记录 tool_traces."""
+    from riskagent_agenticrag.agents.retrieval_tools import (
+        get_tool_traces_context,
+        hybrid_search,
+        numeric_risk_lookup,
+        reset_tool_traces_context,
+        set_retriever_context,
+    )
+
+    retriever = _build_mock_retriever()
+    retriever.invoke = MagicMock(return_value=[
+        Document(page_content="FRTB delta risk capital charge", metadata={"chunk_id": "c1", "source": "frtb.pdf"}),
+        Document(page_content="CVA credit valuation adjustment", metadata={"chunk_id": "c2", "source": "cva.pdf"}),
+    ])
+    set_retriever_context(retriever)
+    reset_tool_traces_context()
+
+    res = hybrid_search.invoke({"query": "FRTB delta", "top_k": 2})
+    assert len(res) == 2
+    assert res[0]["chunk_id"] == "c1"
+    assert res[0]["score"] == 1.0
+    assert res[1]["score"] == 0.5
+
+    # Unmatched question -> empty
+    assert numeric_risk_lookup.invoke({"question": "What is FRTB?"}) == []
+    assert get_tool_traces_context() == []
+
+    # Matched desk exposure question -> records tool trace & returns structured doc
+    num_res = numeric_risk_lookup.invoke({
+        "question": "Check desk FX_OPT exposure as of 2026-03-01 with abs delta limit 500000"
+    })
+    assert len(num_res) == 1
+    assert num_res[0]["evidence_kind"] == "tool_output"
+    assert num_res[0]["score"] == 1.0
+    traces = get_tool_traces_context()
+    assert len(traces) == 1
+    assert traces[0]["tool_name"] == "monitor_desk_exposure"

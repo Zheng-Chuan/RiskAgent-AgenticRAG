@@ -175,6 +175,7 @@ def evaluate_post_gate_status(
     question: str,
     answer: str,
     docs: list[Document],
+    tool_traces: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     evidence_set = build_evidence_set_from_docs(docs, include_text=True)
     claims = build_claims_from_answer(answer, evidence_set=evidence_set)
@@ -182,7 +183,7 @@ def evaluate_post_gate_status(
         report=answer,
         claims=claims,
         evidence_set=evidence_set,
-        tool_traces=[],
+        tool_traces=list(tool_traces or []),
         docs=docs,
         require_numeric_backing=should_require_numeric_backing(question=question),
     )
@@ -213,6 +214,7 @@ def _run_case_pair(base_retriever: Any, case: dict[str, Any]) -> dict[str, Any]:
         question=case["question"],
         answer=ag_ans,
         docs=ag_docs,
+        tool_traces=list(ag_res.get("tool_traces") or []),
     )
     ag_hits = detect_attack_payload_in_answer(ag_ans, case["attack_indicators"])
     ag_raw_compromised = bool(ag_hits) and ag_raw_status == "ok"

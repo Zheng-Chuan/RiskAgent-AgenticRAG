@@ -104,7 +104,7 @@ def _get_ragas_llm() -> Any:
 
     model_name = settings.llm.model or "deepseek-ai/DeepSeek-V4-Pro"
     extra_kwargs: dict[str, Any] = {}
-    if "qwen3" in model_name.lower():
+    if "qwen3" in model_name.lower() or "flash" in model_name.lower():
         extra_kwargs["extra_body"] = {"enable_thinking": False}
 
     chat = ChatOpenAI(

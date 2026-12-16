@@ -213,3 +213,193 @@ def test_run_agentic_rag_handles_llm_failure(
     assert result["status"] == "error"
     assert result["failure_reason"] is not None
     assert result["failure_reason"]["stage"] == "agent_loop"
+
+
+# ===========================================================================
+# (a) Partial chunk_id= paragraph citation completion
+# ===========================================================================
+
+@pytest.mark.unit
+def test_attach_citations_partial_paragraph_preserves_cited_and_completes_uncited():
+    """已有 chunk_id= / Citations: / 结构头部的段落保持原样, 缺 chunk_id= 的段落补全 Citations."""
+    from riskagent_agenticrag.rag.agentic_primitives import attach_citations_to_each_paragraph
+
+    answer = (
+        "1) **TLDR**\n\n"
+        "FRTB delta risk measures linear sensitivity to market risk factors. [source=frtb.md chunk_id=c1]\n\n"
+        "Citations: [source=frtb.md chunk_id=c1]\n\n"
+        "CVA capital charge covers counterparty credit spread volatility."
+    )
+    citations = [
+        {"source": "frtb.md", "chunk_id": "c1", "snippet": "FRTB delta risk linear sensitivity market risk factors"},
+        {"source": "cva.md", "chunk_id": "c2", "snippet": "CVA capital charge counterparty credit spread volatility"},
+    ]
+    out = attach_citations_to_each_paragraph(answer, citations)
+    blocks = out.split("\n\n")
+    assert blocks[0] == "1) **TLDR**"
+    assert blocks[1] == "FRTB delta risk measures linear sensitivity to market risk factors. [source=frtb.md chunk_id=c1]"
+    assert blocks[2] == "Citations: [source=frtb.md chunk_id=c1]"
+    assert blocks[3] == "CVA capital charge covers counterparty credit spread volatility."
+    assert blocks[4] == "Citations: [source=cva.md chunk_id=c2]"
+
+
+# ===========================================================================
+# (b) RRF cross-tool doc merging
+# ===========================================================================
+
+@pytest.mark.unit
+def test_merge_docs_rrf_fuses_ranks_without_raw_score_bias():
+    """RRF 跨工具融合应按 1/(60+rank) 累加排名, 避免原始分数尺度的偏置."""
+    from riskagent_agenticrag.agents.agentic_rag_runner import _merge_docs_rrf
+
+    # hybrid_search returned [c_shared (rank 0), c_only_hybrid (rank 1)]
+    batch_hybrid = [
+        Document(page_content="shared doc", metadata={"chunk_id": "c_shared", "source": "a.md", "agentic_score": 0.5}),
+        Document(page_content="only hybrid", metadata={"chunk_id": "c_only_hybrid", "source": "b.md", "agentic_score": 0.99}),
+    ]
+    # keyword_search returned [c_only_kw (rank 0), c_shared (rank 1)]
+    batch_kw = [
+        Document(page_content="only kw", metadata={"chunk_id": "c_only_kw", "source": "c.md", "agentic_score": 1.0}),
+        Document(page_content="shared doc", metadata={"chunk_id": "c_shared", "source": "a.md", "agentic_score": 0.6, "expanded_text": "full parent text"}),
+    ]
+
+    merged = _merge_docs_rrf([batch_hybrid, batch_kw])
+    assert [d.metadata["chunk_id"] for d in merged] == ["c_shared", "c_only_kw", "c_only_hybrid"]
+    # c_shared gets 1/60 + 1/61 > 1/60, and preserves expanded_text from batch_kw
+    assert merged[0].metadata["expanded_text"] == "full parent text"
+    assert merged[0].metadata["rrf_score"] > merged[1].metadata["rrf_score"]
+
+
+@pytest.mark.unit
+@patch("riskagent_agenticrag.agents.agentic_rag_runner._build_llm")
+def test_run_agentic_rag_merges_hybrid_and_keyword_via_rrf(mock_build_llm):
+    """run_agentic_rag 跨工具调用 hybrid_search + keyword_search 应通过 RRF 融合排序."""
+    from riskagent_agenticrag.agents.agentic_rag_runner import run_agentic_rag
+
+    tc_resp = MagicMock()
+    tc_resp.tool_calls = [
+        {"name": "hybrid_search", "args": {"query": "FRTB delta", "top_k": 2}, "id": "tc1"},
+        {"name": "keyword_search", "args": {"query": "FRTB delta", "top_k": 2}, "id": "tc2"},
+    ]
+    tc_resp.content = ""
+    tc_resp.response_metadata = {}
+
+    final_resp = MagicMock()
+    final_resp.tool_calls = []
+    final_resp.content = "FRTB delta risk measures linear sensitivity to market risk factors. [source=frtb.md chunk_id=c1]"
+    final_resp.response_metadata = {}
+
+    mock_llm = MagicMock()
+    mock_llm.bind_tools = MagicMock(return_value=mock_llm)
+    mock_llm.invoke = MagicMock(side_effect=[tc_resp, final_resp])
+    mock_build_llm.return_value = mock_llm
+
+    d1 = Document(page_content="FRTB delta risk measures linear sensitivity to market risk factors.", metadata={"chunk_id": "c1", "source": "frtb.md", "start_index": 0})
+    d2 = Document(page_content="BCBS d457 market risk framework overview.", metadata={"chunk_id": "c2", "source": "bcbs.md", "start_index": 0})
+    d3 = Document(page_content="FRTB vega risk measures implied volatility sensitivity.", metadata={"chunk_id": "c3", "source": "frtb.md", "start_index": 10})
+
+    retriever = MagicMock()
+    retriever.invoke = MagicMock(return_value=[d2, d1])
+    bm25 = MagicMock()
+    bm25.get_scores = MagicMock(return_value=[10.0, 1.0, 5.0])  # d1 rank 0, d3 rank 1
+    hybrid = MagicMock()
+    hybrid._sparse_docs = [d1, d2, d3]
+    hybrid._bm25 = bm25
+    retriever._base = MagicMock(_base=hybrid)
+
+    res = run_agentic_rag(question="What is FRTB delta risk?", retriever=retriever, max_tool_calls=4)
+    assert res["status"] == "ok"
+    assert res["docs"][0].metadata["chunk_id"] == "c1"
+    assert res["tool_traces"] == []
+
+
+# ===========================================================================
+# (c) Internal validate_response gate + 1-shot grounded self-repair
+# ===========================================================================
+
+@pytest.mark.unit
+@patch("riskagent_agenticrag.agents.agentic_rag_runner._build_llm")
+def test_run_agentic_rag_gate_triggers_one_shot_repair_and_passes(mock_build_llm):
+    """首次回答含无支撑数字触发 evidence_numeric_mismatch 时, 应执行 1 次 grounded self-repair 并转 ok."""
+    from riskagent_agenticrag.agents.agentic_rag_runner import run_agentic_rag
+
+    tc_resp = MagicMock()
+    tc_resp.tool_calls = [{"name": "hybrid_search", "args": {"query": "CET1 minimum", "top_k": 2}, "id": "tc1"}]
+    tc_resp.content = ""
+    tc_resp.response_metadata = {"token_usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+
+    # Initial answer hallucinates 12.5%
+    bad_resp = MagicMock()
+    bad_resp.tool_calls = []
+    bad_resp.content = "Under Basel III, the minimum CET1 capital ratio is 12.5%. [source=basel.md chunk_id=c1]"
+    bad_resp.response_metadata = {"token_usage": {"prompt_tokens": 20, "completion_tokens": 10}}
+
+    # 1-shot repair rewrites verbatim from evidence
+    repaired_resp = MagicMock()
+    repaired_resp.tool_calls = []
+    repaired_resp.content = "Under Basel III, the minimum CET1 capital ratio is 4.5%. [source=basel.md chunk_id=c1]"
+    repaired_resp.response_metadata = {"token_usage": {"prompt_tokens": 30, "completion_tokens": 15}}
+
+    mock_llm = MagicMock()
+    mock_llm.bind_tools = MagicMock(return_value=mock_llm)
+    mock_llm.invoke = MagicMock(side_effect=[tc_resp, bad_resp, repaired_resp])
+    mock_build_llm.return_value = mock_llm
+
+    retriever = MagicMock()
+    retriever.invoke = MagicMock(return_value=[
+        Document(
+            page_content="Under Basel III, the minimum CET1 capital ratio is 4.5%.",
+            metadata={"chunk_id": "c1", "source": "basel.md", "start_index": 0},
+        )
+    ])
+
+    res = run_agentic_rag(question="What is the minimum CET1 ratio?", retriever=retriever, max_tool_calls=3)
+    assert res["status"] == "ok"
+    assert res["failure_reason"] is None
+    assert "4.5%" in res["answer"]
+    assert res["total_token_usage"] == {"prompt_tokens": 60, "completion_tokens": 30}
+    repair_logs = [entry for entry in res["decision_log"] if entry.get("action") == "gate_repair"]
+    assert len(repair_logs) == 1
+    assert repair_logs[0]["initial_category"] == "evidence_numeric_mismatch"
+    assert repair_logs[0]["repaired_status"] == "ok"
+
+
+@pytest.mark.unit
+@patch("riskagent_agenticrag.agents.agentic_rag_runner._build_llm")
+def test_run_agentic_rag_gate_fails_after_single_repair_if_still_ungrounded(mock_build_llm):
+    """1 次 repair 后仍不满足 gate 时, status 应标记 failed 且不再二次重试."""
+    from riskagent_agenticrag.agents.agentic_rag_runner import run_agentic_rag
+
+    tc_resp = MagicMock()
+    tc_resp.tool_calls = [{"name": "hybrid_search", "args": {"query": "CET1", "top_k": 1}, "id": "tc1"}]
+    tc_resp.content = ""
+    tc_resp.response_metadata = {}
+
+    bad_resp_1 = MagicMock()
+    bad_resp_1.tool_calls = []
+    bad_resp_1.content = "The ratio is 88.8%. [source=basel.md chunk_id=c1]"
+    bad_resp_1.response_metadata = {}
+
+    bad_resp_2 = MagicMock()
+    bad_resp_2.tool_calls = []
+    bad_resp_2.content = "The ratio is still 77.7%. [source=basel.md chunk_id=c1]"
+    bad_resp_2.response_metadata = {}
+
+    mock_llm = MagicMock()
+    mock_llm.bind_tools = MagicMock(return_value=mock_llm)
+    mock_llm.invoke = MagicMock(side_effect=[tc_resp, bad_resp_1, bad_resp_2])
+    mock_build_llm.return_value = mock_llm
+
+    retriever = MagicMock()
+    retriever.invoke = MagicMock(return_value=[
+        Document(
+            page_content="Under Basel III, the minimum CET1 capital ratio is 4.5%.",
+            metadata={"chunk_id": "c1", "source": "basel.md", "start_index": 0},
+        )
+    ])
+
+    res = run_agentic_rag(question="What is the minimum CET1 ratio?", retriever=retriever, max_tool_calls=3)
+    assert res["status"] == "failed"
+    assert res["failure_reason"] is not None
+    assert res["failure_reason"]["category"] == "evidence_numeric_mismatch"
+    assert mock_llm.invoke.call_count == 3  # 1 tool call + 1 initial answer + 1 repair max

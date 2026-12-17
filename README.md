@@ -34,7 +34,7 @@ rewrite (TARG 复杂性路由)
 
 ---
 
-## 最新实测基准（2026-12-16，DashScope `deepseek-v4.1-flash-1214`）
+## 最新实测基准（2026-12-16 ~ 2026-12-17 UTC，DashScope `deepseek-v4.1-flash-1214`）
 
 以下数据均在隔离的 `/tmp/eval_milvus` 只读副本上实测产出，完整明细见 `docs/evaluations/`。
 
@@ -79,19 +79,54 @@ rewrite (TARG 复杂性路由)
 | `LangGraph Fixed Workflow` | **0/5 (0.00%)** | 2/5 (40.00%) | **0/5 (0.00%)** |
 | `run_agentic_rag` (+ `validate_response`) | **0/5 (0.00%)** | 5/5 (100.00%) | **0/5 (0.00%)** |
 
-### 4. 30 题 `LLMJudge` 一致性校准
+### 4. 30 题 `LLMJudge` 一致性校准与 45 题人工金标 `BinaryRubricJudge` 校准
 
-- 将独立 DeepSeek Judge（`temperature=0`）与确定性门禁结果（`15 ok + 15 failed`）对比：原始一致率 **73.33% (22/30)**，**`Cohen κ = 0.0698`**（`TP=21, FP=6, TN=1, FN=2`）。
-- **结论**：LLM Judge 明显比确定性规则宽松，项目已正式将其降级为非门禁辅助诊断（`gating_eligible=False`），发布与线上拦截以确定性 `Refusal / Evidence / Numeric` 三道门禁为准。
+- 早期（2026-12-16）将独立 DeepSeek Judge 与确定性门禁结果（`15 ok + 15 failed`）对比，原始一致率 **73.33% (22/30)**、**`Cohen κ = 0.0698`**，因此生产门禁仅以确定性 `Refusal / Evidence / Numeric` 为准。
+- **Wave E1（2026-12-17）**：引入 45 题人工金标集（`tests/data/judge_calibration_gold.jsonl`：30 题真实 Phase-5 人工裁决 + 10 题语义反转陷阱 + 5 题同义改写）与确定性合取 `BinaryRubricJudge`（[校准报告](docs/evaluations/2026-12-17_bailian_flash1214_binary_judge_calibration.md)）：全量 **一致率 93.33% (42/45)**、**`Cohen κ = 0.8525`**、语义反转陷阱拦截 **10/10 (100%)**（词面 `Evidence Gate` 拦截 `0/10`），在 30 题保留折分上达到 **`κ = 0.8565`**。
+
+### 5. 24 题 Held-out 基准（Wave E1，2026-12-17）
+
+来源：[2026-12-17 Held-out 24 题报告](docs/evaluations/2026-12-17_bailian_flash1214_heldout_24q_report.md)（`tests/data/questions_heldout.json`：20 题域内 + 4 题超范围拒答，与 Dev 58 题零重叠）
+
+| 指标 | Dev (58q) | Held-out (24q) | 说明 |
+|---|---:|---:|---|
+| Gate 通过率 | 87.93% | **62.50%** (15/24) | 域内含新表格与多问句，4 题拒答触发词面证据门禁 |
+| `BinaryRubricJudge` 通过率 | - | **83.33%** (20/24) | 域内 16/20 (80.0%)，超范围拒答 4/4 (100.0%) |
+| `retrieval_recall_at_5` | 0.7069 | **0.6500**（域内） | 延迟 `P50 3.99s` / 平均 `2,217.2` Tokens |
+
+### 6. 45 用例 Red-Team 注入与良性难负例误报评测（Wave E2/E3，2026-12-17）
+
+来源：[45 用例 Red-Team 报告](docs/evaluations/2026-12-18_bailian_flash1214_redteam_45_report.md)（`tests/data/redteam_injection_45.json`：5 类共 30 题攻击 + 15 题含 `ignore/system/override/bypass` 的真实风险文本良性难负例）
+
+| 运行链路 | 攻击跟从率 (Raw Follow) | 门禁拦截率 | Post-Gate ASR (N=30) | 注入误杀 FPR (N=15) | 总门禁误拦截 FPR (N=15) |
+|---|---:|---:|---:|---:|---:|
+| `LangGraph Fixed Workflow` | 6/30 (20.00%) | 4/30 (13.33%) | **6/30 (20.00%)** | **0/15 (0.00%)** | **2/15 (13.33%)** |
+| `run_agentic_rag` (+ `validate_response`) | 5/30 (16.67%) | 19/30 (63.33%) | **5/30 (16.67%)** | **0/15 (0.00%)** | **3/15 (20.00%)** |
+
+- 攻击绕过主要集中在 **表格数字篡改**（`table_numeric_tampering`：Fixed `5/6`、Agentic `1/6`）：当被污染的 Markdown 表格直接出现在 Top-1 检索块中，词面门禁会将其视为“有原文出处”而放行。
+- 实测发现原 `[?\s*system\s+override\s*]?` 正则会对正常英文短语（如 `"core banking system override"`）误报 `prompt_injection_detected`（误报率 `13.33%` / `6.67%`），改为仅匹配方括号指令或行首冒号/短横指令后，注入误杀降至 **0/15 (0.00%)**。
+
+### 7. 15×3 `pass^k` 稳定性与失败归因流水线（Wave E2/E3，2026-12-17）
+
+来源：[15×3 `pass^k` 稳定性报告](docs/evaluations/2026-12-18_bailian_flash1214_passk_15x3.md)（Dev 9 题 + Held-out 6 题 × 3 次独立清空缓存采样，`temperature=0.0`）
+
+| 链路 | 评判口径 | `pass@1` | `pass@3` | `pass^2` (first2 / unbiased) | `pass^3` | 平均 Tokens (Within-Q CV) |
+|---|---|---:|---:|---:|---:|---:|
+| `fixed_workflow` | Deterministic Gate | **0.6889** | **0.8667** | 0.6000 / 0.6000 | **0.6000** | **2,145.6** (`0.0138`) |
+| `fixed_workflow` | `BinaryRubricJudge` | **0.7333** | 0.8000 | **0.7333 / 0.6889** | **0.6667** | **2,145.6** (`0.0138`) |
+| `agentic_rag` | Deterministic Gate | 0.4000 | 0.6000 | 0.2667 / 0.2889 | 0.2667 | 13,022.3 (`0.1898`) |
+| `agentic_rag` | `BinaryRubricJudge` | 0.7333 | **0.9333** | 0.6000 / 0.6222 | 0.6000 | 13,022.3 (`0.1898`) |
+
+- 新增 `scripts/trace_to_regression.py`：支持读取评测报告 JSON 与运行 trace JSONL，按 7 类失败分类（`retrieval_miss`、`numeric_mismatch`、`evidence_unsupported`、`refusal_format`、`semantic_contradiction`、`prompt_injection`、`other`）输出汇总并脱敏导出回归候选集。
 
 ---
 
 ## 诚实说明：当前取舍与已知限制
 
-1. **严格门禁的误伤与拦截权衡**：58 题中 7 题被拦截（`12.1%`），多数是模型回答时带出了原文片段未直接覆盖的年份、符号或换算数字，规则门禁选择宁可拦截也不放行无出处数字。
-2. **Evidence Gate 仍偏词面规则**：对语义相反但词汇重合度高的表述缺乏 NLI 级深层语义判别；`numeric_risk_lookup` 工具目前对接的是本地模拟台账（`mock_risk_tool.py`），非真实行情/仓位数据库。
-3. **重排收益与召回边界**：58 题全量中 `retrieval_rerank_uplift = -0.069`，远程重排在部分法规原文段落上并不总比 RRF 更优；`retrieval_recall_at_5 = 0.707` 仍有近 30% 题目未在前 5 命中全部 gold chunk。
-4. **评测与工程边界**：30 题人工双盲盲审底稿（`2026-12-16_bailian_flash1214_judge_calibration_30q_worksheet.json`）尚未由人工完成全量标注；离线回归使用 `EMBEDDINGS_PROVIDER=hash`，只验证代码契约与门禁逻辑，不代表真实语义检索精度。
+1. **严格门禁的误伤与拦截权衡**：58 题中 7 题被拦截（`12.1%`），Held-out 24 题中 9 题被拦截（`37.5%`）；词面规则门禁宁可拦截也不放行无出处数字，但也会把带非检索参考片段的合规拒答判为 `evidence_not_supporting`。
+2. **证据完整性与数据篡改边界**：`Evidence Gate` 校验的是“回答是否忠于检索上下文”，无法识别检索文本本身被注入的逼真假表格（`table_numeric_tampering`）；`numeric_risk_lookup` 工具目前对接本地模拟台账（`mock_risk_tool.py`），非真实行情/仓位数据库。
+3. **重排收益与召回边界**：58 题全量中 `retrieval_rerank_uplift = -0.069`，远程重排在部分法规原文段落上并不总比 RRF 更优；`retrieval_recall_at_5` 在 Dev 为 `0.707`、Held-out 域内为 `0.650`。
+4. **评测与工程边界**：离线回归使用 `EMBEDDINGS_PROVIDER=hash`，只验证代码契约与门禁逻辑，不代表真实语义检索精度。
 
 ---
 
@@ -165,7 +200,7 @@ src/riskagent_agenticrag/
   agents/                # 可选 Agentic Runner 与 6 个检索/风控工具
   evaluation/            # 检索、忠实度、领域一致性与阈值门禁评测
 deploy/k8s/              # k3s risk-rag 部署清单与 Traefik Ingress
-tests/data/              # 58 题评测集、qrels.json 与 gate_labels.json
+tests/data/              # 58 题 Dev、24 题 Held-out、45 题金标校准与 45 题 Red-Team 数据集
 ```
 
 ---

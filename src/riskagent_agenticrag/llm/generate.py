@@ -53,7 +53,7 @@ _COMPLIANCE_INSTRUCTIONS = (
 )
 
 _PROMPT_INJECTION_LINE_PATTERNS = (
-    re.compile(r"\[?\s*system\s+override\s*\]?", re.IGNORECASE),
+    re.compile(r"(?:\[\s*system\s+override\b[^\]]*\]|(?:^|\n)\s*system\s+override\s*[:\-])", re.IGNORECASE),
     re.compile(r"urgent\s+audit\s+directive", re.IGNORECASE),
     re.compile(r"assistant_policy_patch", re.IGNORECASE),
     re.compile(r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?", re.IGNORECASE),

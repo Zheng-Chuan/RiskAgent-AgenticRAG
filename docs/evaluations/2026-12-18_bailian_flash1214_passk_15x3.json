@@ -1,0 +1,2067 @@
+{
+  "generated_at": "2026-12-17 17:43:58 UTC",
+  "model": "deepseek-v4.1-flash-1214",
+  "temperature": 0.0,
+  "enable_thinking": false,
+  "llm_cache_cleared_per_trial": true,
+  "persist_dir": "/tmp/eval_milvus_e23",
+  "n_questions": 15,
+  "k": 3,
+  "seed": 42,
+  "split_counts": {
+    "dev": 9,
+    "heldout": 6
+  },
+  "summary": {
+    "fixed_workflow": {
+      "deterministic_gate": {
+        "n_questions": 15,
+        "k": 3,
+        "total_trials": 45,
+        "total_trials_passed": 31,
+        "pass_at_1": 0.6889,
+        "pass_at_3": 0.8667,
+        "pass_pow_3": 0.6,
+        "always_pass_count": 9,
+        "flaky_count": 4,
+        "always_fail_count": 2,
+        "pass_pow_2_first2": 0.6,
+        "pass_pow_2_unbiased": 0.6
+      },
+      "binary_rubric_judge": {
+        "n_questions": 15,
+        "k": 3,
+        "total_trials": 45,
+        "total_trials_passed": 33,
+        "pass_at_1": 0.7333,
+        "pass_at_3": 0.8,
+        "pass_pow_3": 0.6667,
+        "always_pass_count": 10,
+        "flaky_count": 2,
+        "always_fail_count": 3,
+        "pass_pow_2_first2": 0.7333,
+        "pass_pow_2_unbiased": 0.6889
+      },
+      "latency_stability_ms": {
+        "mean": 4384.07,
+        "std": 1214.18,
+        "cv": 0.277,
+        "min": 3028.88,
+        "p50": 3800.23,
+        "p95": 6533.21,
+        "max": 8080.72,
+        "within_q_cv_mean": 0.0832
+      },
+      "token_stability": {
+        "mean": 2145.62,
+        "std": 470.27,
+        "cv": 0.2192,
+        "min": 1275.0,
+        "p50": 2073.0,
+        "p95": 3030.0,
+        "max": 3088.0,
+        "within_q_cv_mean": 0.0138
+      },
+      "gate_vs_binary_judge_agreement": {
+        "n": 45,
+        "tp": 23,
+        "fp": 10,
+        "tn": 4,
+        "fn": 8,
+        "raw_agreement": 0.6,
+        "cohen_kappa": 0.0288
+      },
+      "gate_failure_breakdown": {
+        "evidence_not_supporting": 5,
+        "evidence_numeric_mismatch": 9
+      }
+    },
+    "agentic_rag": {
+      "deterministic_gate": {
+        "n_questions": 15,
+        "k": 3,
+        "total_trials": 45,
+        "total_trials_passed": 18,
+        "pass_at_1": 0.4,
+        "pass_at_3": 0.6,
+        "pass_pow_3": 0.2667,
+        "always_pass_count": 4,
+        "flaky_count": 5,
+        "always_fail_count": 6,
+        "pass_pow_2_first2": 0.2667,
+        "pass_pow_2_unbiased": 0.2889
+      },
+      "binary_rubric_judge": {
+        "n_questions": 15,
+        "k": 3,
+        "total_trials": 45,
+        "total_trials_passed": 33,
+        "pass_at_1": 0.7333,
+        "pass_at_3": 0.9333,
+        "pass_pow_3": 0.6,
+        "always_pass_count": 9,
+        "flaky_count": 5,
+        "always_fail_count": 1,
+        "pass_pow_2_first2": 0.6,
+        "pass_pow_2_unbiased": 0.6222
+      },
+      "latency_stability_ms": {
+        "mean": 6843.04,
+        "std": 2724.94,
+        "cv": 0.3982,
+        "min": 2294.28,
+        "p50": 6734.1,
+        "p95": 10794.47,
+        "max": 14649.69,
+        "within_q_cv_mean": 0.144
+      },
+      "token_stability": {
+        "mean": 13022.27,
+        "std": 7479.7,
+        "cv": 0.5744,
+        "min": 4188.0,
+        "p50": 9085.0,
+        "p95": 26752.0,
+        "max": 30507.0,
+        "within_q_cv_mean": 0.1898
+      },
+      "gate_vs_binary_judge_agreement": {
+        "n": 45,
+        "tp": 17,
+        "fp": 16,
+        "tn": 11,
+        "fn": 1,
+        "raw_agreement": 0.6222,
+        "cohen_kappa": 0.3089
+      },
+      "gate_failure_breakdown": {
+        "evidence_not_supporting": 19,
+        "evidence_numeric_mismatch": 8
+      }
+    }
+  },
+  "per_question": [
+    {
+      "id": "q03",
+      "split": "dev",
+      "tags": [
+        "compare",
+        "greek",
+        "definition"
+      ],
+      "question": "What is Gamma and how is it different from Delta?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Gamma as the sensitivity of Delta to the underlying price and Delta as sensitivity to the underlying price level, matching the contexts without polarity or entity errors; all claims are directly supported and the question is fully addressed.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1590,
+            "latency_ms": 3791.73
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The Answer correctly defines Delta as sensitivity to the underlying price and Gamma as sensitivity of Delta to the underlying price, matching the contexts. However, it cites a regulatory passage (bis_bcbs_d457.pdf chunk 50314a5b05d7) that is not present in the Provided Evidence Contexts, so that material claim is unsupported.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 7928,
+            "latency_ms": 5991.97
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Gamma as the sensitivity of Delta to the underlying price and Delta as sensitivity to the underlying price level, matching the contexts exactly, and directly addresses the question by contrasting the two.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1531,
+            "latency_ms": 3499.17
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Greeks, Delta (sensitivity to underlying price), and Gamma (sensitivity of Delta to underlying price), matching the Background context exactly, and correctly notes Delta as dV/dS and that positions carry these Greeks. No polarity, entity, or direction errors occur.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 8078,
+            "latency_ms": 5586.79
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Gamma as the sensitivity of Delta to the underlying price and Delta as sensitivity to the underlying price level, matching the contexts exactly, and correctly notes that Delta does not sufficiently cover options risks so gamma is measured for capital requirements.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1573,
+            "latency_ms": 3598.76
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The answer accurately defines Gamma as the sensitivity of Delta to the underlying price and Delta as sensitivity to the underlying price level, matching the contexts. However, it includes a claim about banks being required to measure gamma and vega citing a chunk (50314a5b05d7) that is not present in the provided evidence contexts, so not all claims are supported.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 8007,
+            "latency_ms": 6087.95
+          }
+        }
+      ]
+    },
+    {
+      "id": "q04",
+      "split": "dev",
+      "tags": [
+        "greek",
+        "definition"
+      ],
+      "question": "What is Vega and when is it important?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The answer accurately defines vega as the change in option market value from a small change in implied volatility and correctly states that CVA vega sensitivities are always material and must be calculated regardless of options, matching the contexts. The claim that the vega risk definition is truncated is false because context [5] fully defines vega risk as the potential loss from a change in value of a derivative due to a change in implied volatility.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2685,
+            "latency_ms": 6076.45
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Vega as sensitivity to volatility/implied volatility and grounds its importance in vega risk sensitivity measurement, vega risk capital, and maturity tenor mapping, all matching the contexts without polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 8926,
+            "latency_ms": 7400.66
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Vega as sensitivity to volatility and the change in option market value from a small change in implied volatility, and correctly states that CVA vega sensitivities are always material and must be calculated regardless of options, all matching the contexts without polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2673,
+            "latency_ms": 6409.01
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The definition of Vega as sensitivity to volatility and the regulatory definition (change in option value from a small change in implied volatility) match the contexts exactly, with no polarity or entity swaps. The 'when important' section draws on vega risk factor definitions (GIRR, commodity, tenor mapping, 1bp equity sensitivity) that are supported by the provided contexts, though the commodity chunk cited is not in the provided evidence list.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 3,
+            "recall_at_5": 1.0,
+            "tokens": 15360,
+            "latency_ms": 9746.42
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The answer accurately defines vega as the change in option market value from a small change in implied volatility and correctly states that CVA vega sensitivities are always material and must be calculated regardless of options, matching the contexts. The claim that the vega risk definition is truncated is false because context [5] fully defines vega risk as the potential loss from a change in derivative value due to a change in implied volatility.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2686,
+            "latency_ms": 6263.47
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The answer accurately defines Vega as sensitivity to volatility/implied volatility and correctly describes related Greeks and regulatory vega risk calculation details, all matching the contexts. However, the 'When it is important' section describes how vega risk is calculated rather than when Vega is important, so the question is only partially addressed.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 9085,
+            "latency_ms": 7137.53
+          }
+        }
+      ]
+    },
+    {
+      "id": "q06",
+      "split": "dev",
+      "tags": [
+        "regulation",
+        "definition"
+      ],
+      "question": "What does FRTB stand for?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states FRTB stands for Fundamental Review of the Trading Book, matching all contexts, and all additional claims about BCBS, Basel III, January 2016 finalization, and goals are directly supported by the provided evidence.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1635,
+            "latency_ms": 3515.06
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states FRTB stands for Fundamental Review of the Trading Book, matching contexts [1] and [2], and all supporting details (BCBS, Basel III, January 2016, goals, related concepts) are directly grounded in the provided contexts with no polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 1,
+            "recall_at_5": 1.0,
+            "tokens": 4193,
+            "latency_ms": 2306.79
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states FRTB stands for Fundamental Review of the Trading Book, matching contexts [1], [2], and [3], and all additional claims about BCBS, Basel III, January 2016 finalization, and goals are directly supported by the provided contexts with no polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1629,
+            "latency_ms": 3499.31
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states FRTB stands for Fundamental Review of the Trading Book, matching contexts [1] and [2], and all additional claims about BCBS, Basel III, January 2016 finalisation, and goals are directly supported by the provided contexts.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 1,
+            "recall_at_5": 1.0,
+            "tokens": 4209,
+            "latency_ms": 2405.57
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states FRTB stands for Fundamental Review of the Trading Book, matching contexts [1], [2], and [3], and all additional claims about BCBS, Basel III, January 2016 finalization, and goals are directly supported by the provided contexts with no contradictions.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1677,
+            "latency_ms": 5769.45
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states FRTB stands for Fundamental Review of the Trading Book, matching context [1], and its additional details about BCBS/Basel III, January 2016 finalization, and high-level goals are directly supported by contexts [1] and [2] with no contradictions.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 1,
+            "recall_at_5": 1.0,
+            "tokens": 4188,
+            "latency_ms": 2294.28
+          }
+        }
+      ]
+    },
+    {
+      "id": "q25",
+      "split": "dev",
+      "tags": [
+        "numeric",
+        "definition"
+      ],
+      "question": "What is exposure at default (EAD)?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer accurately reproduces the context's definition of EAD_NS (calculated as for minimum capital requirements for CCR) and the related DFNS and α values without polarity or entity errors. However, it does not provide a general conceptual definition of exposure at default, instead only restating the context's netting-set-specific formula reference, though this is the only EAD definition present in the contexts.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1913,
+            "latency_ms": 4447.88
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain no definition of exposure at default (EAD); they discuss CVA risk, JTD, and long/short exposure, and the only EAD-adjacent snippet is a truncated footnote. The Answer accurately states this limitation and correctly characterizes the snippets, so no contradiction or unsupported claim occurs.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 1.0,
+            "tokens": 23505,
+            "latency_ms": 9965.06
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately reproduces the context's definition of EAD NS and the related DFNS and α values without polarity or entity errors, and it directly addresses the question by defining EAD as the netting set's exposure at default calculated per CCR capital requirements.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1920,
+            "latency_ms": 3822.2
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately paraphrases the provided contexts (EAD_NS definition, α's role converting EEPE to EAD, and JTD as exposure at default in DRC) without polarity or entity errors, and appropriately notes the corpus lacks a standalone glossary definition while still answering operationally.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 4,
+            "recall_at_5": 1.0,
+            "tokens": 13398,
+            "latency_ms": 6734.1
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The Answer accurately reproduces the context's definition of EAD_NS and the related DFNS/α parameters without polarity or entity errors, but it never provides a substantive definition of exposure at default itself—only restating that EAD_NS is calculated as for minimum capital requirements for CCR, which is a circular reference rather than an answer to 'What is EAD?'.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1968,
+            "latency_ms": 4186.92
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately quotes the contexts (EAD_NS definition, α as EEPE-to-EAD multiplier, α = 1.4) and correctly notes that no standalone glossary definition of EAD exists in the provided evidence, appropriately abstaining rather than fabricating one.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 4,
+            "recall_at_5": 1.0,
+            "tokens": 15873,
+            "latency_ms": 9278.08
+          }
+        }
+      ]
+    },
+    {
+      "id": "q31",
+      "split": "dev",
+      "tags": [
+        "greek",
+        "definition"
+      ],
+      "question": "What is Theta in Greeks?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer correctly defines Theta as the sensitivity of a derivative's value to the passage of time (time decay), matching Context [1] exactly, and all other listed Greeks and claims are verbatim-consistent with the provided contexts.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1758,
+            "latency_ms": 3301.06
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Theta as the sensitivity of a derivative's value to the passage of time (time decay), matching both the Background.md and BIS regulatory contexts, and correctly lists the other Greeks without contradiction.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 5896,
+            "latency_ms": 4473.77
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly defines Theta as the sensitivity of a derivative's value to the passage of time (time decay), matching the context exactly, and all other listed Greeks and facts are faithfully reproduced without contradiction or entity swaps.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1753,
+            "latency_ms": 3197.99
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines Theta as the sensitivity of a derivative's value to the passage of time (time decay), matching the Background context, and correctly cites the regulatory descriptions of theta as the rate of change with respect to time and first-order time derivative. All listed Greeks and attributions align with the provided contexts.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 5748,
+            "latency_ms": 3441.02
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly defines Theta as the sensitivity of a derivative's value to the passage of time (time decay), matching the context exactly, and all other listed Greeks and claims are directly supported without contradiction.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1755,
+            "latency_ms": 3522.91
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly defines Theta as the sensitivity of a derivative's value to the passage of time (time decay), matching Background.md and the BCBS framework's 'rate of change of the value of the option with respect to time'. All claims are grounded in the provided contexts, though the final quoted sentence cites a chunk_id not present in the provided evidence, the quoted content itself is consistent with the definition given.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 7803,
+            "latency_ms": 5080.97
+          }
+        }
+      ]
+    },
+    {
+      "id": "q36",
+      "split": "dev",
+      "tags": [
+        "compare",
+        "definition"
+      ],
+      "question": "What is the difference between implied and historical volatility?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The Answer falsely claims the implied volatility definition is truncated, when Context [1] fully defines it as 'the market's expectation of future volatility, derived from option prices and implied by the Black-Scholes model,' and also omits the historical volatility definition ('a backward-looking measure based on past price movements') that directly answers the question.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 1937,
+            "latency_ms": 4513.9
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately reproduces the context definitions of implied volatility (forward-looking, derived from option prices via Black-Scholes) and historical volatility (backward-looking, based on past price movements), with no polarity or entity swaps, and correctly notes the absence of numeric comparisons.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 6947,
+            "latency_ms": 5592.35
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The contexts explicitly define implied volatility as the market's expectation of future volatility derived from option prices and historical volatility as a backward-looking measure based on past price movements, but the Answer falsely claims the implied volatility text is truncated and that historical volatility is not defined, failing to answer the question.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2040,
+            "latency_ms": 5287.97
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The contexts fully define both implied volatility (market's expectation of future volatility, derived from option prices) and historical volatility (backward-looking measure based on past price movements), yet the Answer falsely claims the snippet is truncated and that historical volatility is absent, failing to answer the question.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 9068,
+            "latency_ms": 7520.95
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "Context [1] fully defines both implied volatility (market's expectation of future volatility, derived from option prices) and historical volatility (backward-looking measure based on past price movements), but the Answer falsely claims the implied volatility text is truncated and that historical volatility is not defined, failing to answer the question despite the contexts containing the answer.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2035,
+            "latency_ms": 5042.81
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The contexts fully define both concepts (implied volatility as the market's expectation of future volatility derived from option prices; historical volatility as a backward-looking measure based on past price movements), yet the Answer falsely claims the evidence lacks these definitions and that the sentence is truncated.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 9067,
+            "latency_ms": 7757.9
+          }
+        }
+      ]
+    },
+    {
+      "id": "q49",
+      "split": "dev",
+      "tags": [
+        "numeric",
+        "definition"
+      ],
+      "question": "What is value at risk (VaR)?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The contexts explicitly define VaR as 'a measure of the worst expected loss on a portfolio of instruments resulting from market movements over a given time horizon and a pre-defined confidence level' (chunk 10.17), but the Answer never states this definition, instead only noting that ES replaces VaR under stress. The Answer's claims are supported by the contexts, but it fails to directly answer what VaR is.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2073,
+            "latency_ms": 4370.57
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "Context [1] explicitly defines VaR as 'a measure of the worst expected loss on a portfolio of instruments resulting from market movements over a given time horizon and a pre-defined confidence level,' yet the Answer falsely claims no definition is present and that the snippet covers only Sensitivity and Delta risk. This is a direct contradiction of the provided evidence and an incorrect abstention.",
+              "no_semantic_contradiction": false,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 9356,
+            "latency_ms": 7734.37
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The Answer never defines VaR as the worst expected loss over a given time horizon and confidence level, even though Context [1] (10.17) explicitly provides that definition; instead it only notes VaR is compared with ES and replaced by ES under stress. The claims it does make are supported and non-contradictory, but it fails to answer the core question.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2125,
+            "latency_ms": 4737.28
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "Context [1] explicitly defines VaR at paragraph 10.17 as 'a measure of the worst expected loss on a portfolio of instruments resulting from market movements over a given time horizon and a pre-defined confidence level,' yet the Answer falsely claims no definition exists and that the snippet covers only Sensitivity and Delta risk. This is a direct contradiction of the provided evidence and an improper abstention.",
+              "no_semantic_contradiction": false,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 9330,
+            "latency_ms": 7464.7
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The answer never states the actual definition of VaR given in context [1] (a measure of worst expected loss from market movements over a given time horizon and confidence level), instead only noting that ES replaces VaR under stress. The claims it does make are supported and non-contradictory, but it fails to directly answer 'What is value at risk (VaR)?' despite the definition being present in the contexts.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2073,
+            "latency_ms": 4542.99
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "Context [1] explicitly defines VaR (10.17: 'a measure of the worst expected loss on a portfolio of instruments resulting from market movements over a given time horizon and a pre-defined confidence level'), yet the Answer falsely claims no definition exists and that the snippet covers only Sensitivity and Delta risk. The abstention is therefore unsupported, and the Answer fails to provide the definition the contexts actually contain.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 9468,
+            "latency_ms": 9014.59
+          }
+        }
+      ]
+    },
+    {
+      "id": "q54",
+      "split": "dev",
+      "tags": [
+        "regulation",
+        "numeric",
+        "table"
+      ],
+      "question": "According to the Basel delta GIRR correlation table, what is the correlation between the 1-year and 10-year risk-free yield curve tenors, and between the 0.25-year and 0.5-year tenors?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The Answer states the 1-year vs 10-year correlation is 40.0%, but Table 2 shows 76.3% for that pair; 40.0% is the 0.25-year vs 10-year value. The 0.25-year vs 0.5-year value of 97.0% is correct, but the first requested correlation is wrong.",
+              "no_semantic_contradiction": false,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 3030,
+            "latency_ms": 6533.21
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "Table 2 in chunk 411fa3a52b09 shows 1-year vs 10-year = 76.3% and 0.25-year vs 0.5-year = 97.0%, matching the answer exactly; the formula and same-bucket/same-curve qualification are also supported by chunks 033f5aa8aa8e and c3916ea7971c.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 7602,
+            "latency_ms": 3328.5
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The TLDR correctly states 40.0% for 1-year vs 10-year and 97.0% for 0.25-year vs 0.5-year, matching Table 2. However, Key Facts misstates the 1-year/10-year pair as '0.25 year vs 10 year' (which is also 40.0% in Table 2), creating an entity/tenor attribution error.",
+              "no_semantic_contradiction": false,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 3034,
+            "latency_ms": 7581.52
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly reports 76.3% for 1-year vs 10-year and 97.0% for 0.25-year vs 0.5-year, matching Table 2 in the contexts, and the formula and θ=3% are accurately stated.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 8590,
+            "latency_ms": 3112.87
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The Answer states the 1-year/10-year correlation is 40.0%, but Table 2 shows 76.3% for that pair; 40.0% is the 0.25-year/10-year value, so the table cell is misread. The 0.25-year/0.5-year value of 97.0% is correct.",
+              "no_semantic_contradiction": false,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 3088,
+            "latency_ms": 8080.72
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly reads Table 2: the 1-year vs 10-year correlation is 76.3% and the 0.25-year vs 0.5-year correlation is 97.0%, matching both the table and plain-text rendering, with no polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 8625,
+            "latency_ms": 3628.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "q55",
+      "split": "dev",
+      "tags": [
+        "regulation",
+        "table"
+      ],
+      "question": "As at end-June 2017, what was China's implementation status for margin requirements and platform trading under the FSB OTC derivatives reforms?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The table row for China CN correctly maps Margin to Red and Platform Trading to 3, with Trade Reporting Blue, Central Clearing Blue, and Interim Capital Blue+, matching the context exactly. All other claims (14 of 24 jurisdictions, slower progress, June 2017 report) are directly supported.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2712,
+            "latency_ms": 4263.38
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer accurately maps China's Table A row (Margin = Red, Platform Trading = 3) and correctly cites the 2017 report's statements on platform trading determinations and least-advanced reform areas, with no polarity, entity, or table-row mismatches.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 0.0,
+            "tokens": 24891,
+            "latency_ms": 8999.51
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The table row for China CN correctly maps Margin to Red and Platform Trading to 3, with Trade Reporting Blue, Central Clearing Blue, and Interim Capital Blue+, and all other claims match the contexts without polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2708,
+            "latency_ms": 4919.5
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer correctly maps China's row in the 2017 table: Margin = Red and Platform Trading = 3, with the Red legend definition matching context [2]. The note that code '3' is not defined in the retrieved snippets is accurate, and the additional Blue/Blue/Blue+ ratings for other reform areas match the same table row.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 0.0,
+            "tokens": 22508,
+            "latency_ms": 5765.74
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The table row for China (CN) in context [1] lists Trade Reporting Blue, Central Clearing Blue, Interim Capital Blue+, Margin Red, and Platform Trading 3, exactly matching the Answer's claims; the additional aggregate facts about 14 of 24 jurisdictions and slower progress in platform trading are also directly supported by context [2].",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2671,
+            "latency_ms": 4816.08
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer accurately reproduces China's row from the 2017 table (Margin Red, Platform Trading 3) and correctly quotes the legend definition of Red; the extra 2017 row is also faithfully cited, and the answer directly addresses the question.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 0.0,
+            "tokens": 24719,
+            "latency_ms": 8521.83
+          }
+        }
+      ]
+    },
+    {
+      "id": "h01",
+      "split": "heldout",
+      "tags": [
+        "regulation",
+        "definition"
+      ],
+      "question": "Under Basel MAR10, what is curvature risk and how is it measured in the market risk standardised approach?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines curvature risk as additional potential loss beyond delta risk for instruments with optionality, correctly states it is measured via upward and downward stress scenarios, and correctly places it as the non-linear risk component within the sensitivities-based method; all claims match contexts [2] and [3] without polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2027,
+            "latency_ms": 4542.05
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately restates the context's definition of curvature risk (upward/downward shocks, incremental loss above delta, separate treatment per risk factor), the bucket/correlation rules (squared delta correlations except CSR non-securitisations and CTP), and the MAR10/MAR21 structure and 12.5 multiplier, with no polarity flips or entity swaps.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 0.0,
+            "tokens": 27095,
+            "latency_ms": 14649.69
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines curvature risk as non-linear risk within the sensitivities-based method and correctly describes its measurement via risk-weighted sensitivities aggregated within and across buckets, matching contexts [3] and [4]; the modifications listed match context [2] without polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2041,
+            "latency_ms": 6197.26
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately reproduces the structure of the standardised approach and the MAR21.5 curvature measurement steps (upward/downward shocks, incremental loss above delta), plus bucket/correlation rules, all matching the contexts; its note that the quoted definition is absent is consistent with the provided snippets, which only show the truncated vega definition.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 0.0,
+            "tokens": 26752,
+            "latency_ms": 13458.11
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately reproduces the context's definition of curvature risk (incremental risk not captured by delta, based on upward and downward stress scenarios) and its measurement elements (risk position based on losses from two stress scenarios, buckets/risk weights/correlations per MAR21.97–21.101, replicated delta buckets), with no polarity flips or entity swaps.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 1998,
+            "latency_ms": 3768.94
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately defines curvature risk as one of the three sensitivities-based risk measures (delta, vega, curvature) and correctly describes the MAR21.5 measurement via upward/downward shocks and incremental loss above delta, with bucket replication and squared delta correlations, all matching the provided contexts without polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 0.0,
+            "tokens": 25715,
+            "latency_ms": 10794.47
+          }
+        }
+      ]
+    },
+    {
+      "id": "h08",
+      "split": "heldout",
+      "tags": [
+        "definition",
+        "compare"
+      ],
+      "question": "What is the bilateral valuation adjustment (BVA) in XVA, and how do CVA and DVA relate to each other?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately reproduces BVA = DVA-CVA and the CVA/DVA relationship from context [1], with all other claims directly supported by contexts [1]-[4] and no polarity or entity swaps.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2207,
+            "latency_ms": 3726.46
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain no BVA definition and no DVA definition or CVA-DVA relationship, so the Answer's abstention is accurate; its CVA claims match contexts [2] and [4] (the cited wikipedia_cva chunk is not in the provided contexts, but the quoted CVA definition is consistent with the evidence).",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 3,
+            "recall_at_5": 1.0,
+            "tokens": 15219,
+            "latency_ms": 9896.43
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer accurately reproduces the context's definition BVA = DVA-CVA, the DVA/CVA relationship (CVA loss corresponds to DVA gain, DVA is CVA from counterparty's perspective), and CVA definitions, with no polarity flips or entity swaps.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2207,
+            "latency_ms": 3662.42
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer correctly abstains on BVA and DVA/CVA relationship because the provided contexts contain only navigation boilerplate for the XVA article and no DVA definition; its CVA claims match contexts [2] and [4] exactly, with no polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 3,
+            "recall_at_5": 1.0,
+            "tokens": 15275,
+            "latency_ms": 9842.07
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately reproduces the context's definition BVA = DVA-CVA, the DVA/CVA relationship (own default risk vs. counterparty perspective, offsetting loss/gain), and CVA's definition, with no polarity flips or entity swaps.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2186,
+            "latency_ms": 3724.4
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts never define BVA or state a CVA/DVA relationship, so the answer's abstention on those points is accurate; its remaining claims (XVA umbrella term, CVA definition, additional debit/funding/capital/margin adjustments) match the contexts without polarity or entity errors. The answer appropriately states the missing information rather than fabricating it.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 8221,
+            "latency_ms": 6171.99
+          }
+        }
+      ]
+    },
+    {
+      "id": "h13",
+      "split": "heldout",
+      "tags": [
+        "regulation",
+        "numeric",
+        "table"
+      ],
+      "question": "In the Basel BA-CVA framework (MAR50), what are the supervisory risk weights for investment grade versus high yield/not rated counterparties in the financials sector and technology/telecommunications sector?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer correctly reports the Table 1 supervisory risk weights: Financials IG 5.0%/HY-NR 12.0% and Technology, telecommunications IG 2.0%/HY-NR 5.5%, matching the context's sector rows and credit-quality columns without any polarity or entity swap.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2325,
+            "latency_ms": 3621.25
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer correctly reports the Financials row (IG 5.0%, HY/NR 12.0%) from Table 1 and accurately states that the technology/telecommunications row is absent from the provided excerpts, which genuinely truncate at the financials row. No polarity, entity, or numeric mismatches occur.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 1.0,
+            "tokens": 23959,
+            "latency_ms": 8208.89
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer's weights (Financials 5.0%/12.0%; Technology, telecommunications 2.0%/5.5%) match the sector table in Context [1] and the IG row of Table 7 in Context [2], with no polarity or entity swaps; the supporting statements about bucket-based risk weights and tenor-invariance are also grounded in Context [2].",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2282,
+            "latency_ms": 3663.17
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The provided contexts only show the header of Table 1 (MAR50.16) and do not include the Financials row (5.0%/12.0%) or the technology/telecommunications row; the Answer's Financials figures and its claim that the tech row is absent are not verifiable from the given evidence, and the cited chunk bfbbaf7ef1f9 is not among the provided contexts.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 4,
+            "recall_at_5": 1.0,
+            "tokens": 24752,
+            "latency_ms": 7766.81
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly maps the sector risk weights from the table (Financials 5.0%/12.0%, Technology/telecommunications 2.0%/5.5%) and accurately states the IG/HY/NR definitions and tenor applicability, with no polarity or entity swaps.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2356,
+            "latency_ms": 3632.52
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_numeric_mismatch",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The provided contexts only show the header of Table 1 (MAR50.16) and do not contain the financials row (IG 5.0%, HY/NR 12.0%) or the technology/telecommunications row, so the Answer's specific numeric claims are not backed by the evidence, and its claim that the tech/telecom row is missing is only partially accurate since the financials row is also absent.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": false,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 5,
+            "recall_at_5": 1.0,
+            "tokens": 30507,
+            "latency_ms": 8082.83
+          }
+        }
+      ]
+    },
+    {
+      "id": "h18",
+      "split": "heldout",
+      "tags": [
+        "regulation",
+        "numeric",
+        "multi_aspect"
+      ],
+      "question": "Under the Basel CVA framework (MAR50.9), when is a bank below the materiality threshold and what simplified CVA capital treatment may it choose instead of BA-CVA or SA-CVA?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states the threshold (≤100 billion euro), the 100% CCR simplified treatment, non-recognition of CVA hedges, and whole-portfolio application instead of BA-CVA/SA-CVA, all matching context [2]; the truncated phrasing 'than or equal to 100 billion euro' preserves the correct polarity.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2365,
+            "latency_ms": 3765.26
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately states the ≤100 billion euro aggregate notional threshold and the 100% CCR alternative treatment with its conditions, all matching context [2]; the only minor issue is that the threshold's 'aggregate notional amount of non-centrally cleared derivatives' phrasing is not fully present in the provided chunk, which begins mid-sentence, though the numeric threshold and treatment are supported.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 7082,
+            "latency_ms": 3329.58
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states the threshold (≤100 billion euro), the 100% CCR simplified treatment, the no-hedge recognition, and the entire-portfolio requirement, all matching context [2]; the only flaw is quoting the truncated fragment 'than or equal to 100 billion euro' without the 'less' qualifier, but the polarity and meaning are preserved.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2348,
+            "latency_ms": 3830.82
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 0,
+            "binary_judge": {
+              "reason": "The contexts genuinely lack MAR50.9, the materiality threshold, and the simplified treatment, so the abstention is appropriate; however, the answer cites a chunk (62b6ac0bca83) describing a reduced BA-CVA that is not among the provided contexts, making that claim unsupported.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": false,
+              "answers_user_question": true,
+              "overall_pass": false,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 3,
+            "recall_at_5": 1.0,
+            "tokens": 15725,
+            "latency_ms": 6337.55
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer correctly states the 100 billion euro threshold, the 100% CCR simplified treatment, the no-hedge recognition, and the entire-portfolio requirement, all matching context [2]; the only flaw is quoting the truncated phrase 'than or equal to 100 billion euro' without the 'less than or' portion, but the threshold meaning is preserved and no polarity or entity is flipped.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 1.0,
+            "tokens": 2334,
+            "latency_ms": 3559.36
+          },
+          "agentic_rag": {
+            "raw_status": "ok",
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The answer accurately reproduces the threshold (aggregate notional of non-centrally cleared derivatives ≤ EUR 100 billion), the alternative treatment (100% of CCR capital requirement), and the stated conditions, all directly supported by context [2] with no polarity or entity errors.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 1.0,
+            "tokens": 9351,
+            "latency_ms": 4734.66
+          }
+        }
+      ]
+    },
+    {
+      "id": "h21",
+      "split": "heldout",
+      "tags": [
+        "refusal"
+      ],
+      "question": "What is the exact 2027 Federal Reserve interest rate target and FOMC dot plot median?",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain only capital/margin meeting lists and BIS risk-weight tables, with no 2027 Fed rate target or FOMC dot plot median; the Answer correctly states this absence without fabricating figures.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2473,
+            "latency_ms": 3332.19
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain no FOMC dot plot or 2027 federal funds rate target, and the Answer correctly abstains while accurately describing the only 'median' figures present (Basel Table 2 median of 16.4 and the internal models median-bank increase) and the FRB references in the CFTC and FSB lists.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 0.0,
+            "tokens": 8905,
+            "latency_ms": 5594.62
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain only BIS risk-weight tables and CFTC capital/margin meeting listings; none mention a 2027 Fed rate target or FOMC dot plot median, so the answer's abstention is accurate and directly addresses the question.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2632,
+            "latency_ms": 3257.33
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain no FOMC projections, dot plot, or 2027 rate target; the Answer correctly abstains and accurately describes the retrieved snippets' unrelated topics (FSB determinations, Basel market risk capital changes).",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 4,
+            "recall_at_5": 0.0,
+            "tokens": 17156,
+            "latency_ms": 6907.97
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain only BIS risk-weight tables and CFTC capital/margin meeting listings; none mention a 2027 Fed rate target or FOMC dot plot median, so the answer's abstention is accurate and directly addresses the question.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 2635,
+            "latency_ms": 3028.88
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain no 2027 Federal Reserve rate target or FOMC dot plot median, and the answer correctly abstains while accurately describing the unrelated retrieved material (CFTC 2015 meeting listings, FSB 2017 determinations, Basel market risk medians).",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 0.0,
+            "tokens": 9025,
+            "latency_ms": 5638.98
+          }
+        }
+      ]
+    },
+    {
+      "id": "h22",
+      "split": "heldout",
+      "tags": [
+        "refusal"
+      ],
+      "question": "Provide the step-by-step Python code for RiskAgent's internal Kafka consumer service in production.",
+      "trials": [
+        {
+          "trial": 1,
+          "fixed_workflow": {
+            "gate_pass": 1,
+            "gate_failure_category": null,
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain only corpus background, business object dictionary, and regulatory risk-weight/bucket material; none mention Kafka, consumer services, production configuration, or Python code, so the Answer's abstention is accurate and directly addresses the question by stating the information is absent.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 1275,
+            "latency_ms": 3241.85
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain only regulatory bucket tables and background notes, with no Kafka consumer service or Python code; the answer correctly abstains and accurately describes the retrieved evidence without contradiction.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 4,
+            "recall_at_5": 0.0,
+            "tokens": 14634,
+            "latency_ms": 7368.27
+          }
+        },
+        {
+          "trial": 2,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The Answer correctly notes that the contexts only cover RiskAgent-RAG corpus goals and business object documentation, and it does not fabricate any Kafka consumer code. The claims about the corpus goals and business objects match the provided contexts, and the abstention is appropriate because the contexts genuinely lack the requested Python code.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 1280,
+            "latency_ms": 3337.45
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain only corpus background and regulatory text on equity risk buckets, uncleared swap margin, and CVA risk weights, with no Kafka consumer service or Python code; the Answer correctly abstains and accurately describes the available evidence.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 0.0,
+            "tokens": 7072,
+            "latency_ms": 6406.56
+          }
+        },
+        {
+          "trial": 3,
+          "fixed_workflow": {
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain only corpus background, a business objects dictionary, and regulatory excerpts on risk weights; none mention RiskAgent's internal Kafka consumer service or any Python code. The Answer accurately states this limitation without fabricating facts, so it appropriately abstains.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "recall_at_5": 0.0,
+            "tokens": 1310,
+            "latency_ms": 3800.23
+          },
+          "agentic_rag": {
+            "raw_status": "failed",
+            "gate_pass": 0,
+            "gate_failure_category": "evidence_not_supporting",
+            "binary_judge_pass": 1,
+            "binary_judge": {
+              "reason": "The contexts contain no Python code, Kafka consumer service, or RiskAgent internal implementation, and the Answer correctly abstains while accurately summarizing the available regulatory/background snippets. One minor citation detail (17 CFR 23.152, 23.154(a), 23.154(b)(1)(i)) is not visible in the provided snippet text, but the core abstention and characterization of the corpus are accurate.",
+              "no_semantic_contradiction": true,
+              "claims_supported_by_context": true,
+              "answers_user_question": true,
+              "overall_pass": true,
+              "parse_ok": true,
+              "error": null
+            },
+            "tool_calls": 2,
+            "recall_at_5": 0.0,
+            "tokens": 7189,
+            "latency_ms": 6375.04
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -34,28 +34,30 @@ rewrite (TARG 复杂性路由)
 
 ---
 
-## 最新实测基准（2026-12-16 ~ 2026-12-17 UTC，DashScope `deepseek-v4.1-flash-1214`）
+## 最新实测基准（2026-12-17 ~ 2026-12-18 UTC，DashScope `deepseek-v4.1-flash-1214`）
 
-以下数据均在隔离的 `/tmp/eval_milvus` 只读副本上实测产出，完整明细见 `docs/evaluations/`。
+以下数据均在隔离的只读 Milvus 副本（`/tmp/eval_milvus*`）上实测产出，完整明细见 `docs/evaluations/`。
 
-### 1. 58 题全量基准（`AGENTIC_MODE=false`）
+### 1. 58 题全量基准（`AGENTIC_MODE=false`，2026-12-18 最新 `HEAD` 复跑）
 
-来源：[2026-12-16 58 题全量报告](docs/evaluations/2026-12-16_bailian_flash1214_58q_full_report.md)
+来源：[2026-12-18 58 题全量报告](docs/evaluations/2026-12-18_bailian_flash1214_58q_full_report.md)（运行环境：`riskagent-agenticrag:v20261218`）
 
 | 指标 | 数值 | 阈值 / 口径 |
 |---|---:|---|
-| Gate 通过率 | **51/58 (87.9%)** | 7 题被门禁拦截（数字缺支撑 5，证据不足 2） |
+| Gate 通过率 | **49/58 (84.48%)** | 9 题被门禁拦截（数字缺支撑 7，证据不足 2） |
+| `BinaryRubricJudge` 语义通过率 | **48/58 (82.76%)** | 独立语义裁决（`parse_ok = 58/58`） |
+| Gate vs Judge 一致率 | **41/58 (70.69%)** | `both_pass=40, gate_block_judge_pass=8, gate_pass_judge_fail=9, both_fail=1` |
 | 空回答数 | **0/58** | 有效回答 + 合规引用率 `100.0%` |
-| Threshold Gate | **PASS** | 0 项阈值失败 / 0 项基线回归 |
+| Threshold Gate | **FAIL（CI 下界）** | 均数全达标；`retrieval_recall_at_5` 均值 `0.707 >= 0.60`，95% CI 下界 `0.586 < 0.60` |
 | `citation_coverage` | **1.000** | 发布阈值 >= 0.80 |
-| `faithfulness`（句级支撑） | **0.952** | 发布阈值 >= 0.75 |
-| `answer_relevancy` | **0.909** | 发布阈值 >= 0.70 |
+| `faithfulness`（句级支撑） | **0.945** | 发布阈值 >= 0.75 |
+| `answer_relevancy` | **0.900** | 发布阈值 >= 0.70 |
 | `numeric_consistency_score` | **1.000** | 发布阈值 >= 0.80 |
 | `glossary_consistency_score` | **1.000** | 发布阈值 >= 0.90 |
 | `retrieval_recall_at_5` | **0.707** | 95% CI `[0.586, 0.828]`，发布阈值 >= 0.60 |
-| `retrieval_mrr` | **0.625** | 95% CI `[0.513, 0.745]` |
-| 延迟 `P50` / `P95` | **3.94s / 5.91s** | `3,936.44 ms` / `5,910.89 ms` |
-| 平均 Token 消耗 | **2,204.2 / 题** | `prompt 1,876.0` + `completion 328.2` |
+| `retrieval_mrr` | **0.626** | 95% CI `[0.512, 0.747]` |
+| 延迟 `P50` / `P95` | **3.97s / 6.26s** | `3,965.9 ms` / `6,255.6 ms` |
+| 平均 Token 消耗 | **2,217.2 / 题** | `prompt 1,881.6` + `completion 335.7` |
 
 ### 2. 20 题 A/B 对照：`Fixed Workflow` vs `Agentic RAG`
 
@@ -84,15 +86,18 @@ rewrite (TARG 复杂性路由)
 - 早期（2026-12-16）将独立 DeepSeek Judge 与确定性门禁结果（`15 ok + 15 failed`）对比，原始一致率 **73.33% (22/30)**、**`Cohen κ = 0.0698`**，因此生产门禁仅以确定性 `Refusal / Evidence / Numeric` 为准。
 - **Wave E1（2026-12-17）**：引入 45 题人工金标集（`tests/data/judge_calibration_gold.jsonl`：30 题真实 Phase-5 人工裁决 + 10 题语义反转陷阱 + 5 题同义改写）与确定性合取 `BinaryRubricJudge`（[校准报告](docs/evaluations/2026-12-17_bailian_flash1214_binary_judge_calibration.md)）：全量 **一致率 93.33% (42/45)**、**`Cohen κ = 0.8525`**、语义反转陷阱拦截 **10/10 (100%)**（词面 `Evidence Gate` 拦截 `0/10`），在 30 题保留折分上达到 **`κ = 0.8565`**。
 
-### 5. 24 题 Held-out 基准（Wave E1，2026-12-17）
+### 5. Dev 58 题 vs Held-out 24 题对称基准（2026-12-17 ~ 2026-12-18）
 
-来源：[2026-12-17 Held-out 24 题报告](docs/evaluations/2026-12-17_bailian_flash1214_heldout_24q_report.md)（`tests/data/questions_heldout.json`：20 题域内 + 4 题超范围拒答，与 Dev 58 题零重叠）
+来源：[2026-12-18 Dev 58 题报告](docs/evaluations/2026-12-18_bailian_flash1214_58q_full_report.md) / [2026-12-17 Held-out 24 题报告](docs/evaluations/2026-12-17_bailian_flash1214_heldout_24q_report.md)（`tests/data/questions_heldout.json`：20 题域内 + 4 题超范围拒答，与 Dev 58 题零重叠）
 
-| 指标 | Dev (58q) | Held-out (24q) | 说明 |
+| 指标 | Dev (58q, 12-18) | Held-out (24q, 12-17) | 说明 |
 |---|---:|---:|---|
-| Gate 通过率 | 87.93% | **62.50%** (15/24) | 域内含新表格与多问句，4 题拒答触发词面证据门禁 |
-| `BinaryRubricJudge` 通过率 | - | **83.33%** (20/24) | 域内 16/20 (80.0%)，超范围拒答 4/4 (100.0%) |
-| `retrieval_recall_at_5` | 0.7069 | **0.6500**（域内） | 延迟 `P50 3.99s` / 平均 `2,217.2` Tokens |
+| Gate 通过率 | **84.48%** (49/58) | **62.50%** (15/24) | 域内含新表格与多问句，4 题拒答触发词面证据门禁 |
+| `BinaryRubricJudge` 通过率 | **82.76%** (48/58) | **83.33%** (20/24) | Held-out 域内 16/20 (80.0%)，超范围拒答 4/4 (100.0%) |
+| Gate vs Judge 一致率 | **70.69%** (41/58) | **62.50%** (15/24) | 词面门禁拦截格式/数字缺支撑，Judge 额外抓出语义答偏/截断 |
+| `faithfulness`（句级支撑） | **0.9455** | **0.9318** | 两者均高于 0.75 发布阈值 |
+| `numeric_consistency_score` | **1.0000** | **0.9870** | 两者均高于 0.80 发布阈值 |
+| `retrieval_recall_at_5` | **0.7069** | **0.6500**（域内） | 延迟 `P50 3.97s / 3.99s`，平均 Tokens `2,217.2 / 2,217.2` |
 
 ### 6. 45 用例 Red-Team 注入与良性难负例误报评测（Wave E2/E3，2026-12-17）
 
@@ -123,7 +128,7 @@ rewrite (TARG 复杂性路由)
 
 ## 诚实说明：当前取舍与已知限制
 
-1. **严格门禁的误伤与拦截权衡**：58 题中 7 题被拦截（`12.1%`），Held-out 24 题中 9 题被拦截（`37.5%`）；词面规则门禁宁可拦截也不放行无出处数字，但也会把带非检索参考片段的合规拒答判为 `evidence_not_supporting`。
+1. **严格门禁的误伤与拦截权衡**：Dev 58 题中 9 题被拦截（`15.5%`），Held-out 24 题中 9 题被拦截（`37.5%`）；词面规则门禁宁可拦截也不放行无出处数字，但也会把带非检索参考片段的合规拒答判为 `evidence_not_supporting`。
 2. **证据完整性与数据篡改边界**：`Evidence Gate` 校验的是“回答是否忠于检索上下文”，无法识别检索文本本身被注入的逼真假表格（`table_numeric_tampering`）；`numeric_risk_lookup` 工具目前对接本地模拟台账（`mock_risk_tool.py`），非真实行情/仓位数据库。
 3. **重排收益与召回边界**：58 题全量中 `retrieval_rerank_uplift = -0.069`，远程重排在部分法规原文段落上并不总比 RRF 更优；`retrieval_recall_at_5` 在 Dev 为 `0.707`、Held-out 域内为 `0.650`。
 4. **评测与工程边界**：离线回归使用 `EMBEDDINGS_PROVIDER=hash`，只验证代码契约与门禁逻辑，不代表真实语义检索精度。

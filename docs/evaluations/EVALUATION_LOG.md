@@ -12,6 +12,35 @@
 - 指标口径以 `src/riskagent_agenticrag/evaluation/` 当前实现为准, 口径变更时必须在对应记录里注明
 - threshold 以 `config/eval_thresholds.json` 为准
 
+## 2026-12-18 最新基准汇总（DashScope `deepseek-v4.1-flash-1214`，增量镜像 `v20261218`）
+
+- **运行环境与口径**：`volc-ecs` k3s Pod `riskagent-api`（增量镜像 `docker.io/library/riskagent-agenticrag:v20261218`，包含更新后的 `gates.py` / `generate.py` / `binary_judge.py` / `run.py --split`），DashScope `deepseek-v4.1-flash-1214`（`enable_thinking=False`）+ `text-embedding-v4`（`dim=1024`，隔离 `/tmp/eval_milvus_58q` 只读副本）+ 远程 `gte-rerank-v2`。未使用第三方 `ragas` 库，无后训练/RLHF 组件。
+
+### 1. 58 题 Dev 全量复跑（`AGENTIC_MODE=false`）+ `BinaryRubricJudge`
+- 报告：[2026-12-18_bailian_flash1214_58q_full_report.md](2026-12-18_bailian_flash1214_58q_full_report.md) / [JSON](2026-12-18_bailian_flash1214_58q_full_report.json)
+- **确定性门禁结果**：Gate 通过 **49/58 (84.48%)**（9 题拦截：`evidence_numeric_mismatch: 7` [`q16, q17, q23, q32, q37, q52, q54`], `evidence_not_supporting: 2` [`q14, q25`]），空回答 **0/58**（`answer_present_with_valid_citation_rate = 1.0000`）。**Threshold Gate = FAIL（仅 CI 下界）**：所有指标均值均达到阈值，但 `retrieval_recall_at_5` 均值 `0.7069` 的 Bootstrap 95% CI 下界 `0.5862 < 0.6000` 触发 `ci_low` 检查项（回归 0 项）。
+- **核心指标**：`citation_coverage = 1.0000`、`faithfulness = 0.9455`、`answer_relevancy = 0.9004`、`numeric_consistency_score = 1.0000`、`glossary_consistency_score = 1.0000`、`retrieval_recall_at_1/3/5 = 0.5172 / 0.6552 / 0.7069`（Recall@5 95% CI `[0.586, 0.828]`）、`retrieval_mrr = 0.6261`、`P50 = 3,965.9 ms / P95 = 6,255.6 ms`、`avg_tokens = 2,217.2`。
+- **`BinaryRubricJudge` 语义评分与门禁一致性**：语义通过 **48/58 (82.76%)**（`parse_ok = 58/58`）；Gate vs Judge 原始一致率 **70.69% (41/58)**、`Cohen κ = -0.0694`（`both_pass=40, gate_block_judge_pass=8, gate_pass_judge_fail=9, both_fail=1`）。门禁与语义 Judge 呈互补拦截：门禁拦截了 8 题词面/数字出处不匹配样本（另与 Judge 共同拦截 `q54` 表格行号错配），而 Judge 额外抓出 9 题答非所问、只讲用途不给定义或片段截断问题（`q24, q27, q36, q39, q40, q42, q45, q49, q56`）。
+
+### 2. Dev 58q (2026-12-18) vs Held-out 24q (2026-12-17) 对称对比
+
+| 指标 | Dev (58q) | Held-out (24q) | 差值 (Held-out - Dev) |
+|---|---:|---:|---:|
+| Gate 通过率 | 0.8448 | 0.6250 | -0.2198 |
+| `BinaryRubricJudge` 通过率 | 0.8276 | 0.8333 | +0.0057 |
+| Gate vs Judge 原始一致率 | 0.7069 | 0.6250 | -0.0819 |
+| `citations_coverage` | 1.0000 | 1.0000 | +0.0000 |
+| `faithfulness` | 0.9455 | 0.9318 | -0.0136 |
+| `answer_relevancy` | 0.9004 | 0.7021 | -0.1983 |
+| `numeric_consistency_score` | 1.0000 | 0.9870 | -0.0130 |
+| `retrieval_recall_at_5`（全量/域内） | 0.7069 | 0.6500 | -0.0569 |
+| `retrieval_mrr`（全量/域内） | 0.6261 | 0.5042 | -0.1220 |
+| 延迟 P50 / P95 (ms) | 3965.9 / 6255.6 | 3992.4 / 5816.8 | +26.6 / -438.7 |
+| 平均 Total Tokens / 题 | 2217.2 | 2217.2 | 0.0 |
+| 超范围真拒答率 (Held-out 4q) | - | 0.0000 | - |
+
+---
+
 ## 2026-12-16 最新基准汇总（DashScope `deepseek-v4.1-flash-1214`）
 
 - **运行环境与口径**：阿里云百炼 DashScope `deepseek-v4.1-flash-1214`（`enable_thinking=False`）+ `text-embedding-v4`（`dim=1024`，Milvus Lite 3.2，`2,498` 条切片，隔离 `/tmp/eval_milvus` 只读副本）+ 远程 `gte-rerank-v2`。**未使用 `ragas` 库**，无后训练/RLHF 组件。

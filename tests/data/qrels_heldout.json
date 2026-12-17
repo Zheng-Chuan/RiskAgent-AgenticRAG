@@ -1,0 +1,406 @@
+[
+  {
+    "id": "h01",
+    "qrels": [
+      {
+        "qrel_id": "h01_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:46bf74fc333e",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "f586cb1a6cb6",
+        "text": "one of its underlying risk factors. Delta and vega risks ar e sensitivities. \n10.14 Delta risk: the linear estimate of the change in value of a financial instrument due to a movement in the value of a risk factor. The risk factor could be the price of an equity or commodity, or a change in an interest rate, credit spread or FX rate. \n10.15 Vega risk: the potential loss resulting from the change in value of a derivative due to a change in the implied volatility of its underlying. \n10.16 Curvature risk: the additional potential loss beyond delta risk due to a change in a risk factor for financia",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h01_r2",
+        "chunk_id": "bis_bcbs_d457.pdf:058a832ce8f2",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "f586cb1a6cb6",
+        "text": "it is based on two stress scenarios involving an upward shock and a downward shock to each \nregulatory risk factor . \n10.17 Value at risk (VaR): a measure of the wor st expected loss on a portfolio of instruments resulting \nfrom market movements over a given time horizon and a pre -defined confidence level. \n10.18 Expected shortfall (ES): a measure of the average of all potential losses exceeding the VaR at a \ngiven confidence l evel. \n10.19 Jump -to-default (JTD): the risk of a sudden default. JTD exposure refers to the loss that could be \nincurred from a JTD event. \n10.20 Liquidity horizon: ",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h02",
+    "qrels": [
+      {
+        "qrel_id": "h02_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:7e604c7dba3c",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "9606d40f90ff",
+        "text": "10.8 Look -through approach: an approach in which a bank determines the relevant capital \nrequirements for a position that has underlyings (such as an index instrument, multi -underlying \noption, or an equity investment in a fund) as if the underlying positions were held directly by the \nbank. \nTerminology for market risk capital requirement calculations \n10.9 Risk factor: a principal determinant of the change in value of an instrument (eg an exchange rate or interest rate). \n10.10 Risk position: the portion of the current value of an instrument that may be subject to losses due to movements i",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h03",
+    "qrels": [
+      {
+        "qrel_id": "h03_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:704fd1fc5ff4",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "06ae5333b451",
+        "text": "supervisor on a quarterly basis. \n20.3 A bank must also determine its regulatory capital requirements for market risk according to the \nstandardised approach for market risk at the demand of its supervisor. \nStructure of the standardised approach \n20.4 The standardised approach capital requirement is the simple sum of three components: the \ncapital requirement under the sensitivities -based method, the default risk capital (DRC) \nrequirement and the residual risk add -on (RRAO). \n(1) The capital require ment under the sensitivities -based method must be calculated by \naggregating three risk me",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h04",
+    "qrels": [
+      {
+        "qrel_id": "h04_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:aa299a5a8860",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "9810e199c116",
+        "text": "54 Minimum capital requirements for market risk \n \n MAR22 Standardised approach: default risk capital requirement \nThis chapter sets out the calculation of the default risk capital requirement under the standardised approach \nfor market risk. \n \nMain concepts of default risk capital requirements \n22.1 The default risk capital (DRC) requirement is intended to capture jump -to-default (JTD) risk that \nmay not be captured by credit spread shocks under the sensitivities -based method. DRC \nrequirements provide some limited hedging recognition. In this chapter offsett ing refers to the \nnetting of ",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h05",
+    "qrels": [
+      {
+        "qrel_id": "h05_r1",
+        "chunk_id": "bis_bcbs_d488.pdf:cc4eea767188",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d488.pdf",
+        "section_path": "",
+        "parent_id": "bc662f7b039a",
+        "text": "6 Credit Valuation Adjustment risk: targeted final revisions \n \n Annex: Amendments to the CVA risk framework (MAR 50) \nDefinitions and application \n50.1 The risk -weighted assets for credit value adjustment risk are determined by multiplying the \ncapital requirements calculated as set out in this chapter by 12.5. \n50.2 In the context of this document, CVA stands for credit valuation adjustment specified at a \ncounterparty level. CVA reflects the adjustment of default risk -free prices of derivatives and \nsecuritie s financing transactions (SFTs) due to a potential default of the counterparty. ",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h06",
+    "qrels": [
+      {
+        "qrel_id": "h06_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:4df9a213d40e",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "f586cb1a6cb6",
+        "text": "Minimum capital requirements for market risk 11 \n 10.12 Risk class: a defined list of risks that are used as the basis for calculating market risk capital \nrequirements: general interest rate risk, credit spread risk (non -securitisation), credit spread risk \n(securitisation: non -correlation trading portfolio), credit spread risk (securitisation: c orrelation \ntrading portfolio), FX risk, equity risk and commodity risk. \nTerminology for risk metrics \n10.13 Sensitivity: a bank’s estimate of the change in value of an instrument due to a small change in \none of its underlying risk factors. Delta",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h07",
+    "qrels": [
+      {
+        "qrel_id": "h07_r1",
+        "chunk_id": "BusinessObjects.md:374156211aee",
+        "source": "corpus/BusinessObjects.md",
+        "section_path": "Business Objects Dictionary / Position",
+        "parent_id": "a03291e34a7f",
+        "text": "## Position\n\nPosition 是头寸\n可理解为一笔交易或一组交易在某个维度上的持仓/敞口表示\n\n常见字段\n\n- position_id\n- security_id\n- quantity / notional\n- price / pv\n- greeks: delta gamma vega theta\n- desk book trader\n- as_of",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h07_r2",
+        "chunk_id": "BusinessObjects.md:bc63fee9939c",
+        "source": "corpus/BusinessObjects.md",
+        "section_path": "Business Objects Dictionary / Limit",
+        "parent_id": "28b8b9f53a92",
+        "text": "## Limit\n\nLimit 是阈值\n当 Exposure 超过 Limit 时触发 breach\n用于风险监控与告警",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h08",
+    "qrels": [
+      {
+        "qrel_id": "h08_r1",
+        "chunk_id": "wikipedia_xva.md:c2aef29bf24a",
+        "source": "corpus/regulatory_seed/md/en/wikipedia_xva.md",
+        "section_path": "Text",
+        "parent_id": "8984640bf72d",
+        "text": "and will require\n\n careful and correct aggregation to avoid \ndouble counting\n:\n\nDVA\n, Debit Valuation Adjustment: analogous to CVA, the adjustment (increment) to a derivative price due to the institution's own default risk. DVA is basically CVA from the counterparty’s perspective. If one party incurs a CVA loss, the other party records a corresponding DVA gain.\n\n (Bilateral Valuation Adjustment, BVA = DVA-CVA.\n\n)\n\nFVA\n, Funding Valuation Adjustment, due to the funding implications of a trade that is not under \nCredit Support Annex\n (CSA), or is under a partial CSA; essentially the funding cost",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h09",
+    "qrels": [
+      {
+        "qrel_id": "h09_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:fdac688b85d5",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "c66e71dd353c",
+        "text": "(1) The scope of instruments that are subject to the RRAO must not have an impact in terms \nof increasing or decreasing the scope of risk factors subject to the delta, vega, curvature \nor DRC treatments in the standardised approach. \n(2) The RRAO is the simple sum of gross notional amounts of the instruments bearing \nresidual risks, multiplied by a risk weight. \n(a) The risk weight for instruments with an exotic underlying sp ecified in \n[MAR23.3] is 1.0%. \n(b) The risk weight for instruments bearing other residual risks specified in [MAR23.4] is 0.1%.\n \nFootnote \n Where the bank cannot satisf",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h10",
+    "qrels": [
+      {
+        "qrel_id": "h10_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:921607cf86b4",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "e6a1e52b4c83",
+        "text": "Minimum capital requirements for market risk 87 \n PLA test metrics evaluation \n32.42 Based on the outcome of the metrics, a trading desk is allocated to a PLA test red zone, an amber \nzone o r a green zone as set out in Table 2. \n(1) A trading desk is in the PLA test green zone if both \n(a) the correlation metric is above 0.80; and \n(b) the KS distributional test metric is below 0.09 (p -value = 0.264). \n(2) A trading desk is in the PLA test red zone if the correlation metric is less than 0.7 or if \nthe KS distributional test metric is above 0.12 (p -value = 0.055). \n(3) A trading desk is in t",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h10_r2",
+        "chunk_id": "bis_bcbs_d457.pdf:5c89b7ddcf60",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "e6a1e52b4c83",
+        "text": "to the red zone. \nPLA test thresholds Table 2 \nZone Spearman correlation KS test \nAmber zone thresholds 0.80 0.09 (p -value = 0.264) \nRed zone thresholds 0.70 0.12 (p -value = 0.055) \n 32.43 If a trading desk is in the PLA test red zone, it is ineligible to use the IMA to determine market risk capital requirements and must be use the standardised approach. \n(1) Risk exposures held by these ineligible trading desks must be included with the out -of-\nscope trading desks for purposes of determining capital requirement per the \nstandardised approach. \n(2) A trading desk deemed ineligible to use th",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h11",
+    "qrels": [
+      {
+        "qrel_id": "h11_r1",
+        "chunk_id": "iosco_iq_margin_2020.pdf:3afae2c3957e",
+        "source": "corpus/regulatory_seed/pdf/en/iosco_iq_margin_2020.pdf",
+        "section_path": "",
+        "parent_id": "3350dcb9faea",
+        "text": "Margin requirements for non-centrally cleared derivatives 25 \n \n Appendix A \nStandardised initial margin schedule \nAsset class Initial margin requirement (% of notional exposure) \nCredit: 0 –2 year duration 2 \nCredit: 2 –5 year duration 5 \nCredit 5+ year duration 10 \nCommodity 15 \nEquity 15 \nForeign exchange 6 \nInterest rate: 0 –2 year duration 1 \nInterest rate: 2 –5 year duration 2 \nInterest rate: 5+ year duration 4 \nOther 15",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h12",
+    "qrels": [
+      {
+        "qrel_id": "h12_r1",
+        "chunk_id": "iosco_iq_margin_2020.pdf:154e99b745e5",
+        "source": "corpus/regulatory_seed/pdf/en/iosco_iq_margin_2020.pdf",
+        "section_path": "",
+        "parent_id": "b705044a4527",
+        "text": "26 Margin requirements for non -centrally cleared derivatives \n Appendix B \nStandardised haircut schedule \nAsset class Haircut (% of market \nvalue) \nCash in same currency 0 \nHigh- quality government and central bank securities: residual maturity less than one \nyear 0.5 \nHigh- quality government and central bank securities: residual maturity between one and \nfive years 2 \nHigh- quality government and central bank securities: residual maturity greater than five \nyears 4 \nHigh- quality corporate \\covered bonds: residual maturity less than one year 1 \nHigh- quality corporate \\covered bonds: residu",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h12_r2",
+        "chunk_id": "iosco_iq_margin_2020.pdf:06ab08f95e28",
+        "source": "corpus/regulatory_seed/pdf/en/iosco_iq_margin_2020.pdf",
+        "section_path": "",
+        "parent_id": "b705044a4527",
+        "text": "High- quality corporate \\covered bonds: residual maturity greater than five years 8 \nEquities included in major stock indices 15 \nGold 15 \nAdditional (additive) haircut on asset in which the currency of the derivatives obligation \ndiffers from that of the collateral asset 8",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h13",
+    "qrels": [
+      {
+        "qrel_id": "h13_r1",
+        "chunk_id": "bis_bcbs_d488.pdf:1a5a2b8e10a9",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d488.pdf",
+        "section_path": "",
+        "parent_id": "b83e9cf0dcf7",
+        "text": "administration 1.0% 4.0% \nFinancials including government -backed financials 5.0% 12.0% \nBasic materials, energy, industrials, agriculture, manufacturing, mining and \nquarrying 3.0% 7.0% \nConsumer goods and services, transportation and storage, administrative and \nsupport service activities 3.0% 8.5% \nTechnology, telecommunications 2.0% 5.5% \nHealth care, utilities, professional and technical activities 1.5% 5.0% \nOther sector 5.0% 12.0% \nFull version of the BA- CVA (hedges are recognised) \n50.17 As set out in [MAR50.13](1) the full version of the BA -CVA recognises the effect of counterparty ",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h14",
+    "qrels": [
+      {
+        "qrel_id": "h14_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:bad11e38a5fc",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "1157060a81d2",
+        "text": "90 Minimum capital requirements for market risk \n \n Liquidity horizons, j Table 1 \nj LHj \n1 10 \n2 20 \n3 40 \n4 60 \n5 120 \n \n𝐸𝐸𝑊𝑊=��𝐸𝐸𝑊𝑊(𝑃𝑃)�2+��𝐸𝐸𝑊𝑊𝐷𝐷(𝑃𝑃,𝑗𝑗)��𝐿𝐿𝐿𝐿𝑗𝑗−𝐿𝐿𝐿𝐿𝑗𝑗−1�\n𝑅𝑅�2\n𝑗𝑗≥2 \n \n33.5 The ES measure must be calibrated to a period of stress. \n(1) Specifically, the ES measure must replicate an ES outcome that would be generated on the bank’s current portfolio if the relevant risk factors were experiencing a period of \nstress. This is a joint assessment across all relevant risk factors, which will cap ture \nstressed correlation measures. \n(2) This calibration is to be based on an indirec",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h14_r2",
+        "chunk_id": "bis_bcbs_d457.pdf:87fe3122e35e",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "6c3484fc723d",
+        "text": "Regulatory liquidity horizon, 𝐿𝐿𝐿𝐿 𝐶𝐶𝑖𝑖𝑐𝑐𝑘𝑘 𝑏𝑏𝑘𝑘𝐶𝐶𝑐𝑐𝑐𝑐 and risk weights per risk class Table 13 \nRisk class 𝐿𝐿𝐿𝐿 𝐶𝐶𝑖𝑖𝑐𝑐𝑘𝑘 𝑏𝑏𝑘𝑘𝐶𝐶𝑐𝑐𝑐𝑐 Risk weights \nGIRR 60 100% \nCSR non -securitisations 120 100% \nCSR securitisations (CTP) 120 100% \nCSR securitisations (non -CTP) 120 100% \nEquity (large cap and indices) 20 77.78% \nEquity (small cap and other sector) 60 100% \nCommodity 120 100% \nFX 40 100%",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h15",
+    "qrels": [
+      {
+        "qrel_id": "h15_r1",
+        "chunk_id": "bis_bcbs_d457.pdf:e63bbefef558",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d457.pdf",
+        "section_path": "",
+        "parent_id": "3aa6a3bf384d",
+        "text": "(1) The bank must identify for the risk factor at least 24 real price observations per year \n(measured over the period used to calibrate the current ES model, with no more than one real price observation per day to be included in this coun t).\n Moreover, over the \nprevious 12 months there must be no 90 -day period in which fewer than four real price \nobservations are identified for the risk factor (with no more than one real price observation per day to be included in this count). The abov e criteria must be monitored \non a monthly basis; or \n(2) The bank must identify for the risk factor at l",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h16",
+    "qrels": [
+      {
+        "qrel_id": "h16_r1",
+        "chunk_id": "iosco_iq_margin_2020.pdf:926f2dc67d30",
+        "source": "corpus/regulatory_seed/pdf/en/iosco_iq_margin_2020.pdf",
+        "section_path": "",
+        "parent_id": "b0c09c16ab97",
+        "text": "10 Margin requirements for non -centrally cleared derivatives \n 2.2 All covered entities must exchange, on a bilateral basis, initial margin with a threshold not to \nexceed €5 0 million. The threshold is applied at the level of the consolidated group to which the threshold \nis being extended and is based on all non -centrally cleared derivatives between the two consolidated \ngroups.10 \n2.3 All margin transfers between parties may be subject to a de -minimis minimum transfer amount \nnot to exceed €500,000. \n2.4 Covered entities include all financial firms and systemically important non -financi",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h16_r2",
+        "chunk_id": "iosco_iq_margin_2020.pdf:ea9775d05793",
+        "source": "corpus/regulatory_seed/pdf/en/iosco_iq_margin_2020.pdf",
+        "section_path": "",
+        "parent_id": "b0c09c16ab97",
+        "text": "enforceable netting agreements, with three counterparties, A1, A2, A3. A1, A2 and A3 , all belong to the \nsame larger consolidat ed group such as a bank holding company. Suppose further that the initial margin \nrequirement (as described in Element 3) is €100 million for each of the firm’s netting sets with A1, A2 and \nA3. Then the firm dealing with these three affiliates must collect at least €250 million (250=100+100+100 –\n50) from the consolidated group. Exactly how the firm allocates the €50 million threshold among the three \nnetting sets is subject to agreement between the firm and its cou",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h17",
+    "qrels": [
+      {
+        "qrel_id": "h17_r1",
+        "chunk_id": "cftc_2020_27736_margin_uncleared_swaps.pdf:15dec2c3784c",
+        "source": "corpus/regulatory_seed/pdf/en/cftc_2020_27736_margin_uncleared_swaps.pdf",
+        "section_path": "",
+        "parent_id": "19ef41f6bb68",
+        "text": "51 \nThe Commission is also amending the \ndefinition of MSE to replace ‘‘average daily aggregate notional amount,’’ or daily average AANA, with ‘‘average month-end aggregate notional amount,’’ for calculating AANA to determine whether an entity has MSE. In adopting the CFTC Margin Rule, the Commission acknowledged that month-end AANA averaging for the calculation of AANA would be consistent with BCBS/ IOSCO’s approach. Nonetheless, the CFTC, along with the U.S prudential regulators, decided to adopt daily AANA averaging for the calculation of AANA to determine MSE. In the preamble to the CFTC M",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h17_r2",
+        "chunk_id": "cftc_2020_27736_margin_uncleared_swaps.pdf:759253a6da97",
+        "source": "corpus/regulatory_seed/pdf/en/cftc_2020_27736_margin_uncleared_swaps.pdf",
+        "section_path": "",
+        "parent_id": "19ef41f6bb68",
+        "text": "definition of MSE to set ‘‘September 1 of any year’’ as the determination date for MSE. Under the current requirements, absent a rule change, the MSE for an FEU would have to be determined first on September 1, 2022, which would begin the last phase of compliance under the phased compliance schedule, and subsequently, after the end of the phased compliance schedule, on January 1 of each year. Under the Final Rule, the date for the determination of MSE after the end of the phased compliance schedule will shift from January 1 to September 1. The change in the MSE determination date to September ",
+        "relevance": 1
+      },
+      {
+        "qrel_id": "h17_r3",
+        "chunk_id": "cftc_2020_27736_margin_uncleared_swaps.pdf:bf1ffe39b649",
+        "source": "corpus/regulatory_seed/pdf/en/cftc_2020_27736_margin_uncleared_swaps.pdf",
+        "section_path": "",
+        "parent_id": "0a3adb0d28f3",
+        "text": "the final phase-in date of September 1, 2022, FEUs would have a full year to prepare, as MSE for an FEU would be determined using the AANA for June, July and August of the prior year. However, under the Final Rule, entities will have only a three-month advance notice in 2022, as AANA will be calculated using the March, April and May period of that year. Entities will have a shorter time frame to engage in preparations to comply with IM requirements, including, among other things, procuring rule-compliant documentation, establishing processes for the exchange of regulatory IM, and setting up IM",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h18",
+    "qrels": [
+      {
+        "qrel_id": "h18_r1",
+        "chunk_id": "bis_bcbs_d488.pdf:50195d1843ec",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d488.pdf",
+        "section_path": "",
+        "parent_id": "69ae07fd6c0b",
+        "text": "than or equal to 100 billion euro is deemed as being below the materiality threshold. \n(2) Any bank below the materiality threshold may choose to set its CVA capital requirement equal to 100% of the bank’s capital requirement for counterparty credit risk (CCR). \n(3) CVA hedges are not recognised under this treatment. \n(4) If chosen, this treatment must be applied to the bank’s entire portfolio instead of the BA-CVA or the SA -CVA. \n(5) A bank’s relevant supervisory authority, however, can remove this option if it determines \nthat CVA risk resulting from the bank’s derivative positions material",
+        "relevance": 2
+      }
+    ]
+  },
+  {
+    "id": "h19",
+    "qrels": [
+      {
+        "qrel_id": "h19_r1",
+        "chunk_id": "bis_bcbs_d488.pdf:f73aee1299a6",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d488.pdf",
+        "section_path": "",
+        "parent_id": "b83e9cf0dcf7",
+        "text": "credit spread component of CVA risk, and managed as such, can be eligible hedges. \n50.18 Only single -name credit default swaps (CDS), single -name contingent CDS and index CDS can be \neligible CVA hedges. \n50.19 Eligible single -name credit instruments must: \n(1) reference the counterparty directly; or",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h19_r2",
+        "chunk_id": "bis_bcbs_d488.pdf:14e71054b944",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d488.pdf",
+        "section_path": "",
+        "parent_id": "ce623e5f5bf3",
+        "text": "Credit Valuation Adjustment risk: targeted final revisions 11 \n \n (2) reference an entity legally related to the counterparty, where lega lly related refers to \ncases where the reference name and the counterparty are either a parent and its \nsubsidiary or two subsidiaries of a common parent; or \n(3) reference an entity that belongs to the same sector and region as the counterparty. \n50.20 Banks that inte nd to use the full version of BA -CVA must calculate the reduced version ( Kreduced ) \nas well. Under the full version, capital requirements for CVA risk K full is calculated as follows, where",
+        "relevance": 1
+      },
+      {
+        "qrel_id": "h19_r3",
+        "chunk_id": "bis_bcbs_d488.pdf:6db71011cf47",
+        "source": "corpus/regulatory_seed/pdf/en/bis_bcbs_d488.pdf",
+        "section_path": "",
+        "parent_id": "ce623e5f5bf3",
+        "text": "which hedging can reduce the capital requirements for CVA risk: \n () ββ=⋅ +−⋅ 1full reduced hedged KK K \n[The Committee may consider adjusting the calibration of the BA -CVA via a general scalar \ncommensurately to any changes to the SA -CVA based on sound empirical evidence.] \n50.21 The part of capital requirements that recognises eligible hedges (K hedged ) is calculated as follows \n(where the summations are taken over all counterparties c that are within scope of the CVA \ncharge), where: \n(1) Both the stand -alone CVA capital (SCVA C) and the correlation parameter (ρ ) are defined \nin exactl",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h20",
+    "qrels": [
+      {
+        "qrel_id": "h20_r1",
+        "chunk_id": "isda_afme_frtb_position_paper.docx:b9397f34ce11",
+        "source": "corpus/regulatory_seed/docx/en/isda_afme_frtb_position_paper.docx",
+        "section_path": "",
+        "parent_id": "a6265a3ec7cf",
+        "text": "This paper sets out the industry’s positions related to the design and calibration of market risk framework in Europe as prescribed in the CRR 3 proposal.1 In the EU, the implementation of the Fundamental Review of the Trading Book (FRTB) has followed a two-step approach – with CRR 22 setting out reporting requirements for both the FRTB Standardized Approach (SA) and the Internal Model Approach (IMA) and certain elements of the trading and banking book boundary. The CRR 3 converts these reporting requirements into pillar 1 capital binding requirements and finalises the trading/ banking book bo",
+        "relevance": 2
+      },
+      {
+        "qrel_id": "h20_r2",
+        "chunk_id": "isda_afme_frtb_position_paper.docx:5d1e5c946374",
+        "source": "corpus/regulatory_seed/docx/en/isda_afme_frtb_position_paper.docx",
+        "section_path": "",
+        "parent_id": "a6265a3ec7cf",
+        "text": "Banks’ wholesale and trading operations are profoundly global in nature as investors from different regions are looking for investment opportunities within their mandates and securities issuers want access to competitively priced finance from all corners of the world.\nThe industry strongly supports the objectives underpinning the CRR 3 delegated act under Article 461a, to ensure a globally-consistent and aligned implementation of the market risk capital rules.",
+        "relevance": 1
+      },
+      {
+        "qrel_id": "h20_r3",
+        "chunk_id": "isda_afme_cva_position_paper.docx:1d7362033cca",
+        "source": "corpus/regulatory_seed/docx/en/isda_afme_cva_position_paper.docx",
+        "section_path": "",
+        "parent_id": "22f5aeb54c9d",
+        "text": "Implementation timeline for CVA\nThe Commission’s CRR3 proposals include a mechanism, by way of a delegated act under Article 461a which aims to adjust the timing and calibration of the FRTB market risk standard based on third country implementation.\nThere is a significant read-across between the FRTB and CVA risk frameworks and interlinkages stemming from the fact that the risk weights in CVA are largely based upon the market risk standard – meaning the market risk revisions will be reflected in the CVA risk framework. As such it will be important to ensure that any changes to the FRTB timelin",
+        "relevance": 1
+      }
+    ]
+  },
+  {
+    "id": "h21",
+    "qrels": []
+  },
+  {
+    "id": "h22",
+    "qrels": []
+  },
+  {
+    "id": "h23",
+    "qrels": []
+  },
+  {
+    "id": "h24",
+    "qrels": []
+  }
+]

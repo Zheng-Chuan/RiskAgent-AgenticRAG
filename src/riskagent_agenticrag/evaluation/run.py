@@ -44,6 +44,7 @@ from riskagent_agenticrag.evaluation.domain_consistency import try_compute_domai
 from riskagent_agenticrag.evaluation.ragas_metrics import (
     compute_all_ragas_metrics,
 )
+from riskagent_agenticrag.evaluation.refusal import compute_refusal_metrics, is_refusal_answer
 from riskagent_agenticrag.evaluation.report_generator import (
     generate_markdown_report,
 )
@@ -322,10 +323,15 @@ def run_evaluation(
     include_latency: bool,
     with_gate: bool,
     reindex: bool = False,
+    qrels_path: Path | None = None,
+    split: str | None = None,
 ) -> dict[str, Any]:
     os.environ.setdefault("EMBEDDINGS_PROVIDER", "hf")
 
-    items = load_dataset(dataset_path)
+    items = load_dataset(dataset_path) if qrels_path is None else load_dataset(dataset_path, qrels_path=qrels_path)
+    resolved_split = str(
+        split or ("heldout" if dataset_path.name == "questions_heldout.json" else "dev")
+    ).strip().lower()
     # 中文注释: 评测需要覆盖最大的 k, 否则 `recall@5` 会被 `final_k=4` 人为压低.
     eval_final_k = max([4, *[int(k) for k in retrieval_ks or []]])
 
@@ -582,9 +588,12 @@ def run_evaluation(
 
     report: dict[str, Any] = {
         "generated_at": _utc_now_iso(),
+        "split": resolved_split,
         "inputs": {
+            "split": resolved_split,
             "corpus_dir": str(corpus_dir),
             "dataset_path": str(dataset_path),
+            "qrels_path": str(qrels_path) if qrels_path is not None else "",
             "dataset_version": str(dataset_path.name),
             "index_schema_version": _index_manifest_value(persist_dir, "version"),
             "index_schema_fingerprint": _index_manifest_value(persist_dir, "schema_fingerprint"),
@@ -720,6 +729,55 @@ def run_evaluation(
             },
         }
         report["metrics"].update(retrieval.metrics)
+        in_scope_samples = [
+            s for s in samples if "refusal" not in [str(t).strip().lower() for t in (s.get("tags") or [])]
+        ]
+        if len(in_scope_samples) < len(samples) and in_scope_samples:
+            in_scope_ret = compute_retrieval_metrics(samples=in_scope_samples, ks=retrieval_ks)
+            report["retrieval_metrics"]["in_scope_gold_metrics"] = in_scope_ret.metrics
+            for k_name, val in in_scope_ret.metrics.items():
+                report["metrics"][f"in_scope_{k_name}"] = float(val)
+
+    has_refusal_tags = any(
+        "refusal" in [str(t).strip().lower() for t in (s.get("tags") or [])]
+        for s in samples
+    )
+    if has_refusal_tags:
+        refusal_rows = []
+        for s in samples:
+            expected_refuse = "refusal" in [str(t).strip().lower() for t in (s.get("tags") or [])]
+            ans_str = str(s.get("answer") or "")
+            cits = list(s.get("citations") or [])
+            # An answer that explicitly states insufficient evidence / cannot answer is also a refusal even if docs were retrieved.
+            low_ans = ans_str.lower()
+            explicit_refusal = any(
+                kw in low_ans
+                for kw in (
+                    "could not find evidence",
+                    "no evidence",
+                    "not present in the indexed",
+                    "not contained in the provided",
+                    "not in the provided context",
+                    "does not contain",
+                    "insufficient evidence",
+                    "cannot answer",
+                    "unable to answer",
+                    "do not know",
+                )
+            )
+            got_refuse = is_refusal_answer(answer=ans_str, citations=cits) or explicit_refusal
+            refusal_rows.append({"expected_refuse": expected_refuse, "got_refuse": got_refuse})
+        rm = compute_refusal_metrics(samples=refusal_rows)
+        report["refusal_metrics"] = {
+            "positive_total": rm.positive_total,
+            "negative_total": rm.negative_total,
+            "true_refusals": rm.true_refusals,
+            "false_refusals": rm.false_refusals,
+            "true_refusal_rate": rm.true_refusal_rate,
+            "false_refusal_rate": rm.false_refusal_rate,
+        }
+        report["metrics"]["true_refusal_rate"] = float(rm.true_refusal_rate)
+        report["metrics"]["false_refusal_rate"] = float(rm.false_refusal_rate)
     if flags["gate"]:
         _debug_emit("C", "gate_metrics_start", data={"samples": len(samples)})
         gate = compute_gate_metrics(samples=samples)
@@ -783,7 +841,10 @@ def main() -> None:
     )
     parser = argparse.ArgumentParser()
     parser.add_argument("--corpus-dir", default="corpus")
-    parser.add_argument("--dataset", default="tests/data/questions.json")
+    parser.add_argument("--split", default="", choices=["", "dev", "heldout"], help="Evaluation split: dev or heldout")
+    parser.add_argument("--dataset", default="")
+    parser.add_argument("--questions-file", default="")
+    parser.add_argument("--qrels-file", default="")
     parser.add_argument("--persist-dir", default=".milvus")
     parser.add_argument("--artifacts-dir", default=".artifacts")
     parser.add_argument("--baseline", default="")
@@ -817,7 +878,26 @@ def main() -> None:
     args = parser.parse_args()
 
     corpus_dir = Path(args.corpus_dir)
-    dataset_path = Path(args.dataset)
+    split_arg = str(args.split or "").strip().lower()
+    explicit_questions = str(args.questions_file or args.dataset or "").strip()
+    if explicit_questions:
+        dataset_path = Path(explicit_questions)
+    elif split_arg == "heldout":
+        dataset_path = Path("tests/data/questions_heldout.json")
+    else:
+        dataset_path = Path("tests/data/questions.json")
+
+    explicit_qrels = str(args.qrels_file or "").strip()
+    if explicit_qrels:
+        qrels_path: Path | None = Path(explicit_qrels)
+    elif split_arg == "heldout":
+        qrels_path = Path("tests/data/qrels_heldout.json")
+    elif split_arg == "dev":
+        qrels_path = Path("tests/data/qrels.json")
+    else:
+        qrels_path = None
+
+    resolved_split = split_arg or ("heldout" if dataset_path.name == "questions_heldout.json" else "dev")
     persist_dir = Path(args.persist_dir)
 
     enable_ragas = bool(args.enable_ragas) or _env_bool("EVAL_ENABLE_RAGAS")
@@ -847,6 +927,8 @@ def main() -> None:
         include_latency=include_latency,
         with_gate=bool(args.with_gate),
         reindex=bool(args.reindex),
+        qrels_path=qrels_path,
+        split=resolved_split,
     )
     if args.stage or args.stage_notes:
         report["stage"] = {
@@ -854,11 +936,18 @@ def main() -> None:
             "notes": str(args.stage_notes).strip(),
         }
 
-    baseline_path = args.compare_report or args.baseline_report or args.baseline or find_latest_report(
-        artifacts_dir=args.artifacts_dir
-    )
+    explicit_baseline = str(args.compare_report or args.baseline_report or args.baseline or "").strip()
+    if explicit_baseline:
+        if Path(explicit_baseline).exists():
+            baseline_path: str | None = explicit_baseline
+        else:
+            logger.warning("Baseline report not found at %s; skipping baseline diff.", explicit_baseline)
+            baseline_path = None
+    else:
+        baseline_path = find_latest_report(artifacts_dir=args.artifacts_dir, split=resolved_split)
+
     diff: dict[str, Any] | None = None
-    if baseline_path:
+    if baseline_path and Path(baseline_path).exists():
         baseline_report = load_report(baseline_path)
         diff = compare_reports(
             current_report=report,

@@ -61,16 +61,25 @@ def _load_qrel_gap_allowlist(path: Path) -> dict[str, str]:
     return out
 
 
-def load_dataset(path: Path) -> list[EvalItem]:
+def _resolve_companion_path(dataset_path: Path, base_stem: str) -> Path:
+    if dataset_path.name.startswith("questions_"):
+        suffix = dataset_path.name[len("questions_") :]
+        candidate = dataset_path.with_name(f"{base_stem}_{suffix}")
+        if base_stem == "qrels" or candidate.exists():
+            return candidate
+    return dataset_path.with_name(f"{base_stem}.json")
+
+
+def load_dataset(path: Path, *, qrels_path: Path | None = None) -> list[EvalItem]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
         raise ValueError("dataset file must be a list")
 
     qrel_gap_allowlist = _load_qrel_gap_allowlist(path)
     qrels_by_id: dict[str, list[EvalQrel]] = {}
-    qrels_path = path.with_name("qrels.json")
-    if qrels_path.exists():
-        qrels_raw = json.loads(qrels_path.read_text(encoding="utf-8"))
+    resolved_qrels_path = Path(qrels_path) if qrels_path is not None else _resolve_companion_path(path, "qrels")
+    if resolved_qrels_path.exists():
+        qrels_raw = json.loads(resolved_qrels_path.read_text(encoding="utf-8"))
         if not isinstance(qrels_raw, list):
             raise ValueError("qrels file must be a list")
         for row in qrels_raw:
@@ -117,7 +126,7 @@ def load_dataset(path: Path) -> list[EvalItem]:
             qrels_by_id[item_id] = parsed_qrels
 
     gate_labels_by_id: dict[str, EvalGateLabel] = {}
-    gate_labels_path = path.with_name("gate_labels.json")
+    gate_labels_path = _resolve_companion_path(path, "gate_labels")
     if gate_labels_path.exists():
         gate_raw = json.loads(gate_labels_path.read_text(encoding="utf-8"))
         if not isinstance(gate_raw, list):

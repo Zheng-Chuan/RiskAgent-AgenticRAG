@@ -62,6 +62,9 @@ def generate_markdown_report(
 
     lines.append("| Metric | Value |")
     lines.append("|--------|-------|")
+    split_name = str(report_data.get("split") or (report_data.get("inputs") or {}).get("split") or "").strip()
+    if split_name:
+        lines.append(f"| Split | {split_name} |")
     lines.append(f"| Total Samples | {total} |")
     if total > 0:
         lines.append(f"| Gate Passed | {passed} ({passed/total*100:.1f}%) |")

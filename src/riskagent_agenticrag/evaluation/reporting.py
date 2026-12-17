@@ -55,11 +55,24 @@ def load_report(path: str) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def find_latest_report(*, artifacts_dir: str = ".artifacts") -> str | None:
+def find_latest_report(*, artifacts_dir: str = ".artifacts", split: str | None = None) -> str | None:
     paths = list_reports(artifacts_dir=artifacts_dir)
     if not paths:
         return None
-    return str(paths[0])
+    if split is None:
+        return str(paths[0])
+    target_split = str(split).strip().lower()
+    for p in paths:
+        try:
+            payload = load_report(str(p))
+            rep_split = str(
+                payload.get("split") or (payload.get("inputs") or {}).get("split") or "dev"
+            ).strip().lower()
+            if rep_split == target_split:
+                return str(p)
+        except Exception:
+            continue
+    return None
 
 
 @dataclass(frozen=True)

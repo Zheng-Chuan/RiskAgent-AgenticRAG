@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,7 +16,7 @@ from riskagent_agenticrag.rag.advanced_index import (
 )
 from riskagent_agenticrag.rag.query_intelligence import _route_name
 from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
-from riskagent_agenticrag.rag.utils import tokenize
+from riskagent_agenticrag.rag.utils import doc_key, tokenize
 
 
 def _normalize(scores: list[float], idxs: list[int]) -> dict[int, float]:
@@ -59,6 +60,42 @@ class ParentExpandPolicy:
     short_chunk_chars: int
 
 
+_DEFINITION_QUERY = re.compile(
+    r"^(?:what (?:is|are)|define)\s+(?:the\s+)?([\w-]+(?:\s+[\w-]+){0,5}?)"
+    r"(?:\s+and\s+(?:why|when|how|what|where)\b.*|\s*[?.]?)$", re.I,
+)
+_GLOSSARY_ENTRY = re.compile(
+    r"^\s*[-*•]\s+([\w-]+(?:[ \t]+[\w-]+){0,5}):[ \t]+\S.{9,}$", re.M,
+)
+
+
+def glossary_index(docs: list[Document]) -> dict[str, Document]:
+    """Use only unambiguous, attributed glossary entries from the indexed corpus."""
+    entries: dict[str, Document] = {}
+    ambiguous: set[str] = set()
+    for doc in docs:
+        if not doc.metadata.get("chunk_id") or not doc.metadata.get("source"):
+            continue
+        for match in _GLOSSARY_ENTRY.finditer(doc.page_content):
+            term = " ".join(match[1].casefold().split())
+            if term in entries and doc_key(entries[term]) != doc_key(doc):
+                ambiguous.add(term)
+            entries[term] = doc
+    return {k: v for k, v in entries.items() if k not in ambiguous}
+
+
+def include_definition(query: str, docs: list[Document], entries: dict[str, Document], k: int) -> list[Document]:
+    """Preserve the leading ranking and use at most the last slot for a definition."""
+    match = _DEFINITION_QUERY.fullmatch(query.strip())
+    if not match or k < 2 or not docs:
+        return docs
+    entry = entries.get(" ".join(match[1].casefold().split()))
+    if entry is None or any(doc_key(d) == doc_key(entry) for d in docs):
+        return docs
+    meta = {**entry.metadata, "indexing_sources": ["glossary_exact"]}
+    return docs[:k - 1] + [Document(page_content=entry.page_content, metadata=meta)]
+
+
 class AdvancedIndexRetriever:
     def __init__(
         self,
@@ -66,10 +103,12 @@ class AdvancedIndexRetriever:
         base_retriever: Any,
         persist_dir: Any,
         config: AdvancedIndexConfig,
+        sparse_docs: list[Document] | None = None,
     ) -> None:
         self._base = base_retriever
         self._persist_dir = persist_dir
         self._config = config
+        self._definitions = glossary_index(sparse_docs or [])
 
         self._parent_by_id = parent_corpus_by_id(persist_dir=persist_dir)
 
@@ -273,7 +312,8 @@ class AdvancedIndexRetriever:
 
         if float(self._config.summary_weight) != 0.0 or float(self._config.hyde_weight) != 0.0:
             scored.sort(key=lambda x: (x[0], -x[1]), reverse=True)
-        return [d for _, _, d in scored][: max(1, int(self._config.final_k))]
+        k = max(1, int(self._config.final_k))
+        return include_definition(q, [d for _, _, d in scored][:k], self._definitions, k)
 
     def debug_stats(self) -> dict[str, Any]:
         base_debug = {}

@@ -93,4 +93,4 @@ def build_retriever(*, persist_dir: Path, final_k: int = 4):
         max_expand_chars=int(os.getenv("RISKAGENT_STEP3_MAX_EXPAND_CHARS", "1800")),
         final_k=int(final_k),
     )
-    return AdvancedIndexRetriever(base_retriever=query_intel, persist_dir=persist_dir, config=adv_cfg)
+    return AdvancedIndexRetriever(base_retriever=query_intel, persist_dir=persist_dir, config=adv_cfg, sparse_docs=sparse_docs)

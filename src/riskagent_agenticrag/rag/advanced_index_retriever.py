@@ -90,7 +90,7 @@ def include_definition(query: str, docs: list[Document], entries: dict[str, Docu
     if not match or k < 2 or not docs:
         return docs
     entry = entries.get(" ".join(match[1].casefold().split()))
-    if entry is None or any(doc_key(d) == doc_key(entry) for d in docs):
+    if entry is None or any(doc_key(d) == doc_key(entry) for d in docs[:k]):
         return docs
     meta = {**entry.metadata, "indexing_sources": ["glossary_exact"]}
     return docs[:k - 1] + [Document(page_content=entry.page_content, metadata=meta)]
@@ -314,6 +314,10 @@ class AdvancedIndexRetriever:
             scored.sort(key=lambda x: (x[0], -x[1]), reverse=True)
         k = max(1, int(self._config.final_k))
         return include_definition(q, [d for _, _, d in scored][:k], self._definitions, k)
+
+    def ground_original_question(self, question: str, docs: list[Document]) -> list[Document]:
+        """Recover the subject lost during rewrite without a second retrieval."""
+        return include_definition(question, docs, self._definitions, min(len(docs), int(self._config.final_k)))
 
     def debug_stats(self) -> dict[str, Any]:
         base_debug = {}

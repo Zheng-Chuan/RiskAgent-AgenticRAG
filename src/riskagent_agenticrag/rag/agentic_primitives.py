@@ -227,15 +227,16 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
     # 预计算每个 citation 的 token 集合
     cite_tokens: list[tuple[dict[str, str], set[str]]] = []
     for c in citations:
-        snippet = str(c.get("snippet") or c.get("text") or c.get("source") or "")
+        snippet = str(c.get("text") or c.get("snippet") or c.get("source") or "")
         cite_tokens.append((c, _paragraph_tokens(snippet)))
 
     paragraphs = [p.strip() for p in answer.split("\n\n") if p.strip()]
     augmented: list[str] = []
 
-    for p in paragraphs:
+    for index, p in enumerate(paragraphs):
         if (
-            "chunk_id=" in p
+            (index + 1 < len(paragraphs) and paragraphs[index + 1].lower().startswith("citations:"))
+            or "chunk_id=" in p
             or p.lower().startswith("citations:")
             or _STRUCTURAL_HEADER_RE.fullmatch(p)
         ):
@@ -254,7 +255,17 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
             if overlap >= 2:
                 scored.append((overlap, c))
 
-        scored.sort(key=lambda x: x[0], reverse=True)
+        # Only rank existing topical candidates. Never add unrelated number matches.
+        from riskagent_agenticrag.validators.gates import _extract_numbers
+
+        numbers = set(_extract_numbers(p))
+
+        def rank(item: tuple[int, dict[str, str]]) -> tuple[int, int]:
+            overlap, citation = item
+            text = citation.get("text") or citation.get("snippet") or ""
+            return len(numbers.intersection(_extract_numbers(text))), overlap
+
+        scored.sort(key=rank, reverse=True)
         top = [c for _, c in scored[:3]]
 
         # 如果没有匹配, 不附加 citation

@@ -564,6 +564,15 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
     question = state["question"]
     docs = state["docs"]
 
+    # Apply the original subject after all rounds and SEAL ranking. A glossary
+    # entry has no reranker score and would otherwise be evicted during merging.
+    from riskagent_agenticrag.rag.advanced_index_retriever import AdvancedIndexRetriever
+
+    retriever = state.get("retriever")
+    if isinstance(retriever, AdvancedIndexRetriever) and docs and not state.get("tool_traces"):
+        docs = retriever.ground_original_question(question, docs)
+        state["docs"] = docs
+
     # TARG (FR-11): simple 查询跳过检索时 docs 为空, 用 LLM 自身知识直接回答.
     # 非 simple 查询仍走检索 grounded 合成 (docs 为空时 synthesize_answer 会生成拒答报告).
     qc = state.get("query_complexity") or {}
@@ -598,7 +607,9 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
     token_usage = get_last_token_usage()
 
     citations = extract_citations(docs)
-    answer_with_citations = agentic_primitives.attach_citations_to_each_paragraph(answer, citations)
+    # Rank against the same evidence window the validator sees. Keep public snippets short.
+    evidence = agentic_primitives.build_evidence_set_from_docs(docs, include_text=True)
+    answer_with_citations = agentic_primitives.attach_citations_to_each_paragraph(answer, evidence)
 
     state["answer"] = answer_with_citations
     state["citations"] = citations

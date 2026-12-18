@@ -62,3 +62,12 @@ class ResumeIntegrity(unittest.TestCase):
         self.path.write_text((json.dumps(row)+"\n")*2)
         with self.assertLogs(level="WARNING"):
             self.assertEqual(restore(self.path, self.items, self.key), [row])
+
+    def test_invalid_tail_is_not_always_a_torn_write(self):
+        for suffix in (b"not-json", b"{broken}\n", json.dumps(
+                {**self.rows[1], "answer": None}).encode()):
+            raw = self.raw + b"\n" + suffix
+            self.path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                restore(self.path, self.items, self.key)
+            self.assertEqual(self.path.read_bytes(), raw)

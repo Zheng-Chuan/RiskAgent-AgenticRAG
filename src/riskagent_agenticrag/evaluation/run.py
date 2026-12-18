@@ -479,6 +479,7 @@ def run_evaluation(
             with ckpt_path.open("a", encoding="utf-8") as _fh:
                 _fh.write(json.dumps(samples[-1], ensure_ascii=False) + "\n")
                 _fh.flush()
+                os.fsync(_fh.fileno())
 
     if ckpt_path is not None:
         order = {str(item.item_id): i for i, item in enumerate(items)}

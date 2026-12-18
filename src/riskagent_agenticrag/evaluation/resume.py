@@ -37,7 +37,7 @@ def restore(path: Path, items, key: str) -> list[dict[str, Any]]:
         try:
             row = json.loads(line)
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            if n != len(lines):
+            if n != len(lines) or not line.lstrip().startswith(b"{"):
                 raise ValueError(f"Corrupt checkpoint line {n}") from exc
             torn = True
             break
@@ -50,7 +50,7 @@ def restore(path: Path, items, key: str) -> list[dict[str, Any]]:
             legacy = True
         elif row["checkpoint_key"] != key:
             raise ValueError(f"Run configuration changed at line {n}")
-        if not isinstance(row.get("gate_passed"), bool) or "answer" not in row:
+        if not isinstance(row.get("gate_passed"), bool) or not isinstance(row.get("answer"), str):
             raise ValueError(f"Incomplete checkpoint line {n}")
         if qid in rows and row != rows[qid]:
             raise ValueError(f"Conflicting checkpoint rows for {qid}")

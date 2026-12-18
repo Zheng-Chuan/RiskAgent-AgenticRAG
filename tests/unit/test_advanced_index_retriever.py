@@ -552,3 +552,36 @@ def test_definition_slot_is_bounded_and_uses_unambiguous_corpus_terms():
     assert include_definition("Compare net exposure with VaR", ranked, entries, 5) == ranked
     assert include_definition(query, ranked[:1], entries, 1) == ranked[:1]
     assert not glossary_index([term, doc("other", term.page_content)])
+
+
+def test_original_definition_after_rewrite_and_numeric_evidence():
+    from riskagent_agenticrag.rag.advanced_index_retriever import AdvancedIndexRetriever, AdvancedIndexConfig, glossary_index
+    from riskagent_agenticrag.rag.agentic_primitives import attach_citations_to_each_paragraph
+
+    retriever = object.__new__(AdvancedIndexRetriever)
+    retriever._config = AdvancedIndexConfig(final_k=2)
+    term = Document(page_content="- Delta: sensitivity to price changes", metadata={"source": "terms", "chunk_id": "t"})
+    retriever._definitions = glossary_index([term])
+    docs = [Document(page_content=str(i), metadata={"chunk_id": str(i)}) for i in range(2)]
+    result = retriever.ground_original_question("What is Delta?", docs)
+    assert result[0] == docs[0] and result[1].metadata["chunk_id"] == "t"
+    citations = [{"source": "book", "chunk_id": str(i), "text": f"Capital buffer equals {i}%"} for i in range(1, 5)]
+    answer = attach_citations_to_each_paragraph("Capital buffer equals 4%", citations)
+    assert "chunk_id=4]" in answer
+    assert attach_citations_to_each_paragraph(answer, citations) == answer
+
+
+def test_final_synthesis_recovers_definition_after_evidence_ranking(monkeypatch):
+    from riskagent_agenticrag.orchestration import nodes
+    from riskagent_agenticrag.rag.advanced_index_retriever import AdvancedIndexRetriever, AdvancedIndexConfig, glossary_index
+
+    retriever = object.__new__(AdvancedIndexRetriever)
+    retriever._config = AdvancedIndexConfig(final_k=2)
+    term = Document(page_content="- Delta: sensitivity to price changes", metadata={"source": "terms", "chunk_id": "t"})
+    retriever._definitions = glossary_index([term])
+    docs = [Document(page_content=str(i), metadata={"chunk_id": str(i), "source": "book"}) for i in range(2)]
+    monkeypatch.setattr(nodes.agentic_primitives, "synthesize_answer", lambda **kw: kw["docs"][-1].page_content)
+    state = dict(question="What is Delta?", current_query="option price sensitivity", retriever=retriever, docs=docs)
+    out = nodes.node_synthesize_answer(state)
+    assert out["docs"][-1].metadata["chunk_id"] == out["citations"][-1]["chunk_id"] == "t"
+    assert "sensitivity" in out["answer"]

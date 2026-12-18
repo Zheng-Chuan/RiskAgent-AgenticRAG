@@ -82,3 +82,14 @@ def test_sanitize_answer_removes_refusal_style_meta_lines() -> None:
     assert "provided context does not specify" not in cleaned.lower()
     assert "suggested next steps" not in cleaned.lower()
     assert "FRTB is a market risk framework." in cleaned
+
+
+@pytest.mark.unit
+def test_missing_core_evidence_survives_cleanup() -> None:
+    from riskagent_agenticrag.llm import generate
+
+    missing = "Missing evidence: the context does not define the requested term."
+    with patch.object(generate, "call_llm_text", return_value="1) TLDR\n" + missing):
+        doc = generate.Document(page_content="The term occurs in a risk model.")
+        result = generate.generate_answer("What does this term mean?", [doc])
+    assert missing in result

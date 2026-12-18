@@ -40,6 +40,7 @@ from riskagent_agenticrag.evaluation.answer_eval import build_answer_eval
 from riskagent_agenticrag.evaluation.citation_precision import try_compute_citation_precision
 from riskagent_agenticrag.evaluation.citations import compute_citations_coverage, is_valid_citation
 from riskagent_agenticrag.evaluation.dataset import load_dataset
+from riskagent_agenticrag.evaluation.resume import restore, run_key
 from riskagent_agenticrag.evaluation.domain_consistency import try_compute_domain_consistency
 from riskagent_agenticrag.evaluation.ragas_metrics import (
     compute_all_ragas_metrics,
@@ -353,16 +354,10 @@ def run_evaluation(
     samples: list[dict[str, Any]] = []
     seen_qids: set[str] = set()
     fresh_samples = 0
-    if ckpt_path is not None and ckpt_path.exists():
-        for raw_ln in ckpt_path.read_text(encoding="utf-8").splitlines():
-            raw_ln = raw_ln.strip()
-            if not raw_ln:
-                continue
-            row = json.loads(raw_ln)
-            rid = str(row.get("id") or "")
-            if rid and rid not in seen_qids:
-                seen_qids.add(rid)
-                samples.append(row)
+    checkpoint_key = run_key(items, resolved_split, eval_final_k) if ckpt_path else ""
+    if ckpt_path is not None:
+        samples = restore(ckpt_path, items, checkpoint_key)
+        seen_qids.update(str(row["id"]) for row in samples)
         logger.info("eval_progress: loaded %d checkpointed samples from %s", len(samples), ckpt_path)
 
     total = len(items)
@@ -479,11 +474,18 @@ def run_evaluation(
         )
         fresh_samples += 1
         if ckpt_path is not None:
+            samples[-1]["checkpoint_key"] = checkpoint_key
             ckpt_path.parent.mkdir(parents=True, exist_ok=True)
             with ckpt_path.open("a", encoding="utf-8") as _fh:
                 _fh.write(json.dumps(samples[-1], ensure_ascii=False) + "\n")
                 _fh.flush()
+                os.fsync(_fh.fileno())
 
+    if ckpt_path is not None:
+        order = {str(item.item_id): i for i, item in enumerate(items)}
+        if len(samples) != len(items) or {str(s["id"]) for s in samples} != set(order):
+            raise ValueError("Incomplete evaluation sample coverage")
+        samples.sort(key=lambda row: order[str(row["id"])])
     _debug_emit("A", "post_loop_complete", data={"samples": len(samples), "profile": str(profile or "all")})
     logger.info("eval_progress: phase=main_chain done samples=%d", len(samples))
     cov = compute_citations_coverage(samples)
@@ -638,6 +640,7 @@ def run_evaluation(
     report["inputs"]["checkpoint"] = {
         "path": str(ckpt_path) if ckpt_path is not None else "",
         "resumed_samples": int(resumed_samples),
+        "legacy_samples": sum("checkpoint_key" not in row for row in samples) if ckpt_path else 0,
         "fresh_samples": int(fresh_samples),
         "process_ids": process_ids,
         "mixed_processes": bool(len(process_ids) > 1 or (resumed_samples > 0 and fresh_samples > 0)),

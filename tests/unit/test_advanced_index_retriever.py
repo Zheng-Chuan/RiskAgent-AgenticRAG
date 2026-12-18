@@ -533,3 +533,22 @@ class TestParentScoreMap:
         retriever._summary_docs = summary_docs
         result = retriever._parent_score_map(bm25=retriever._summary_bm25, docs=summary_docs, query="", k=5)
         assert result == {}
+
+
+def test_definition_slot_is_bounded_and_uses_unambiguous_corpus_terms():
+    from riskagent_agenticrag.rag.advanced_index_retriever import glossary_index, include_definition
+
+    def doc(chunk, text):
+        return Document(page_content=text, metadata={"chunk_id": chunk, "source": "terms.md"})
+
+    term = doc("term", "- Net exposure: exposure after offsetting positions.")
+    ranked = [doc(str(i), "related material") for i in range(5)]
+    entries = glossary_index([term])
+    query = "What is net exposure and when is it useful?"
+    result = include_definition(query, ranked, entries, 5)
+    assert result[:4] == ranked[:4] and result[4].metadata["chunk_id"] == "term"
+    assert "indexing_sources" not in term.metadata
+    assert include_definition(query, result, entries, 5) == result
+    assert include_definition("Compare net exposure with VaR", ranked, entries, 5) == ranked
+    assert include_definition(query, ranked[:1], entries, 1) == ranked[:1]
+    assert not glossary_index([term, doc("other", term.page_content)])

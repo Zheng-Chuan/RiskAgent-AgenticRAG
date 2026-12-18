@@ -71,3 +71,13 @@ class ResumeIntegrity(unittest.TestCase):
             with self.assertRaises(ValueError):
                 restore(self.path, self.items, self.key)
             self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_generator_change_prevents_mixed_answers(self):
+        from unittest.mock import patch
+
+        self.path.write_bytes(self.raw)
+        with patch.object(Path, "read_bytes", return_value=b"changed generator"):
+            changed_key = run_key(self.items, "dev", 5)
+        with self.assertRaisesRegex(ValueError, "configuration changed"):
+            restore(self.path, self.items, changed_key)
+        self.assertEqual(self.path.read_bytes(), self.raw)

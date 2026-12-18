@@ -16,7 +16,10 @@ def run_key(items, split: str, final_k: int) -> str:
         "EMBEDDINGS_PROVIDER", "EMBEDDING_MODEL", "RISKAGENT_RERANKER_MODEL",
         "RISKAGENT_RERANKER_CANDIDATES", "EVAL_NUMERIC_TOLERANCE",
     )}
-    payload = [split, final_k, sorted(map(repr, items)), config]
+    # Changing the generation prompt must not silently mix old and new answers.
+    generator = Path(__file__).resolve().parents[1] / "llm" / "generate.py"
+    generator_digest = hashlib.sha256(generator.read_bytes()).hexdigest()
+    payload = [split, final_k, sorted(map(repr, items)), config, generator_digest]
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 

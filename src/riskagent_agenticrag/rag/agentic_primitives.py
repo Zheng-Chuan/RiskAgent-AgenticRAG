@@ -15,6 +15,7 @@ from typing import Any
 from langchain_core.documents import Document
 
 from riskagent_agenticrag.llm.generate import (
+    evidence_windows,
     call_llm_json,
     call_llm_text,
     ensure_non_empty_answer,
@@ -266,7 +267,13 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
             return len(numbers.intersection(_extract_numbers(text))), overlap
 
         scored.sort(key=rank, reverse=True)
-        top = [c for _, c in scored[:3]]
+        from riskagent_agenticrag.tenor_matrix import parse_matrix
+
+        if "delta girr correlation between" in p.lower():
+            matrices = [c for _, c in scored if parse_matrix(c.get("text") or "")]
+            top = matrices or [c for _, c in scored[:3]]
+        else:
+            top = [c for _, c in scored[:3]]
 
         # 如果没有匹配, 不附加 citation
         if not top:
@@ -289,16 +296,13 @@ def build_evidence_set_from_docs(
 ) -> list[dict[str, Any]]:
     # 中文注释: 从 docs 构建 evidence_set, 用于 validator gate.
     evidence_set: list[dict[str, Any]] = []
-    for idx, doc in enumerate(docs):
+    for idx, (doc, _, snippet_text) in enumerate(evidence_windows(docs)):
         evidence_id = f"ev_{idx}"
         start_index_raw = doc.metadata.get("start_index", 0)
         try:
             start_index = int(start_index_raw)
         except Exception:
             start_index = 0
-
-        snippet_text = str(doc.metadata.get("expanded_text") or doc.page_content or "")
-        snippet_text = snippet_text.strip()
 
         item: dict[str, Any] = {
             "evidence_id": evidence_id,
@@ -331,7 +335,7 @@ def build_evidence_set_from_docs(
             except Exception:
                 pass
         if include_text:
-            item["text"] = snippet_text[:1200]
+            item["text"] = snippet_text
         evidence_set.append(item)
     return evidence_set
 

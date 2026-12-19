@@ -19,7 +19,9 @@ def extract_citations(docs: list[Document]) -> list[dict[str, Any]]:
     # - 只要能定位 source + chunk_id 就算, 还是要包含 section path, page, score.
     # - 未来还需要定义引用覆盖率, 作为 Week 2 的核心指标.
     citations: list[dict[str, Any]] = []
-    for d in docs:
+    from riskagent_agenticrag.llm.generate import evidence_windows
+
+    for d, _, raw_text in evidence_windows(docs):
         meta = d.metadata or {}
         item: dict[str, Any] = {
             "source": str(meta.get("source", "")),
@@ -47,8 +49,6 @@ def extract_citations(docs: list[Document]) -> list[dict[str, Any]]:
                 item["end_line"] = int(meta.get("end_line"))
             except Exception:
                 pass
-        expanded = str(meta.get("expanded_text") or "").strip()
-        raw_text = expanded or str(getattr(d, "page_content", "") or "").strip()
         if raw_text:
             item["snippet"] = raw_text[:300]
         citations.append(item)

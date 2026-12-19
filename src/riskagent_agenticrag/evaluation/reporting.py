@@ -133,8 +133,6 @@ def compare_reports(
         "retrieval_mrr",
         "retrieval_dense_hit_rate",
         "retrieval_sparse_hit_rate",
-        "retrieval_hybrid_gain_rate",
-        "retrieval_rerank_uplift",
         "gate_block_benefit_rate",
         "reliability_success_rate",
         "ragas_faithfulness",
@@ -149,6 +147,7 @@ def compare_reports(
     lower_better_explicit = {
         "hallucination_rate_in_citations",
         "gate_false_kill_rate",
+        "gate_miss_rate",
         "reliability_error_rate",
         "reliability_timeout_rate",
         "latency_p50_ms",

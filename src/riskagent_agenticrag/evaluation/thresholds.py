@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 
@@ -79,11 +80,12 @@ def evaluate_threshold_gate(
     for name, rule in metric_rules.items():
         if not isinstance(rule, dict):
             continue
-        if name not in metrics:
-            warnings.append({"metric": name, "reason": "missing_metric"})
+        current = _to_float(metrics.get(name), float("nan"))
+        if not math.isfinite(current) or isinstance(metrics.get(name), bool):
+            issues = failures if rule.get("required", defaults.get("required", False)) else warnings
+            issues.append({"metric": name, "reason": "missing_metric" if name not in metrics else "invalid_metric"})
             continue
 
-        current = _to_float(metrics.get(name), 0.0)
         direction = str(rule.get("direction", "")).strip().lower()
 
         minimum = _to_float(rule.get("minimum", defaults.get("minimum")), float("-inf"))

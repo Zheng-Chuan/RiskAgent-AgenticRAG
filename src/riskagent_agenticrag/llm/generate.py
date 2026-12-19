@@ -19,6 +19,7 @@ from riskagent_agenticrag.config.settings import get_settings, settings
 from riskagent_agenticrag.llm.governance import LLMGovernanceError, get_llm_cost_governor
 from riskagent_agenticrag.llm.llm_cache import CachedResponse, LLMCache, get_llm_cache
 from riskagent_agenticrag.llm.token_tracker import get_token_tracker
+from riskagent_agenticrag.tenor_matrix import exact_answer, parse_matrix
 
 logger = logging.getLogger(__name__)
 
@@ -495,9 +496,9 @@ def call_llm_json_with_model(
 # answer 生成
 # ---------------------------------------------------------------------------
 
-def _format_context(docs: Iterable[Document], limit: int = 4000, max_chars_per_doc: int = 900) -> str:
+def evidence_windows(docs: Iterable[Document], limit: int = 4000, max_chars_per_doc: int = 900) -> list[tuple[Document, str, str]]:
     """将检索到的 Document 列表格式化为上下文文本, 按单文档配额均衡截断并清洗潜在注入指令."""
-    parts: list[str] = []
+    parts: list[tuple[Document, str, str]] = []
     total = 0
     for i, d in enumerate(docs, start=1):
         meta = getattr(d, "metadata", {}) or {}
@@ -510,16 +511,28 @@ def _format_context(docs: Iterable[Document], limit: int = 4000, max_chars_per_d
         chunk_id = str(meta.get("chunk_id") or "").strip() if isinstance(meta, dict) else ""
         header = f"[ctx {i}" + (f" source={source}" if source else "") + (f" chunk_id={chunk_id}" if chunk_id else "") + "]\n"
         footer = "\n"
-        remaining = limit - total
+        remaining = limit - total - bool(parts)
         if remaining <= len(header) + len(footer):
             break
         doc_budget = min(max_chars_per_doc, remaining - len(header) - len(footer))
-        chunk_text = text[:doc_budget]
-        parts.append(f"{header}{chunk_text}{footer}")
+        matrix = parse_matrix(text)
+        if matrix:
+            text = matrix.render()
+            if len(text) > doc_budget:
+                continue
+        chunk_text = text[:doc_budget].rstrip()
+        if not chunk_text:
+            continue
+        total += bool(parts)
+        parts.append((d, header, chunk_text))
         total += len(header) + len(chunk_text) + len(footer)
         if total >= limit:
             break
-    return "\n".join(parts).strip()
+    return parts
+
+
+def _format_context(docs: Iterable[Document], limit: int = 4000, max_chars_per_doc: int = 900) -> str:
+    return "\n\n".join(header + text for _, header, text in evidence_windows(docs, limit, max_chars_per_doc))
 
 
 _UNSUPPORTED_META_LINE_PATTERNS = (
@@ -567,7 +580,12 @@ def generate_answer(
     use_fast_model: bool = False,
 ) -> str:
     """统一入口: question + docs -> answer 字符串."""
-    context = _format_context(docs)
+    windows = evidence_windows(docs)
+    direct = exact_answer(question, [text for _, _, text in windows])
+    if direct:
+        _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
+        return direct
+    context = "\n\n".join(header + text for _, header, text in windows)
     if not context:
         raise RuntimeError("No retrieval context available for answer generation")
     system_prompt = (

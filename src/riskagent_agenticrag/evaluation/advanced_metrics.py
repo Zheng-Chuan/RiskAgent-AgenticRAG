@@ -169,6 +169,7 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
     first_rank = 0
     for idx, row in enumerate(rows, start=1):
         row_qrel_ids = _matched_qrel_ids(row, qrels)
+        row_qrel_ids = [qid for qid in row_qrel_ids if qid not in matched_qrels]
         if not row_qrel_ids:
             continue
         if first_rank == 0:
@@ -185,25 +186,16 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
     primary_ids = {qid for qid, rel in qrel_relevance.items() if rel >= 2} or set(qrel_relevance)
     total_relevant = len(primary_ids)
 
-    # dense_hit / sparse_hit: 最终 top-5 里至少有一条来自对应检索器 (dense_rank / sparse_rank 非空).
-    # 旧口径只看"任意行是否带该字段", 会让 sparse_hit 恒为 1, 完全测不出检索质量.
-    top_rows = rows[:5]
-    has_dense = any(row.get("dense_rank") is not None for row in top_rows)
-    has_sparse = any(row.get("sparse_rank") is not None for row in top_rows)
+    # Only final-list attribution is observable without the pre-fusion pools.
     metrics: dict[str, float] = {
-        "retrieval_mrr": 1.0 / float(first_rank) if first_rank > 0 else 0.0,
-        "retrieval_dense_hit_rate": 1.0 if has_dense else 0.0,
-        "retrieval_sparse_hit_rate": 1.0 if has_sparse else 0.0,
-        "retrieval_hybrid_gain_rate": 1.0 if has_dense and has_sparse and first_rank > 0 else 0.0,
-        "retrieval_rerank_uplift": 0.0,
+        "retrieval_mrr": 1.0 / first_rank if first_rank else 0.0,
     }
-
-    rel_rrf = [(_to_float(r.get("rrf_score")), i + 1) for i, r in enumerate(rows) if _is_row_relevant(r, qrels)]
-    rel_rerank = [(_to_float(r.get("rerank_score")), i + 1) for i, r in enumerate(rows) if _is_row_relevant(r, qrels)]
-    if rel_rrf and rel_rerank:
-        rrf_best = max(rel_rrf, key=lambda x: x[0])[1]
-        rerank_best = max(rel_rerank, key=lambda x: x[0])[1]
-        metrics["retrieval_rerank_uplift"] = float(rrf_best - rerank_best)
+    for channel in ("dense", "sparse"):
+        attributed = [row for row in rows[:5] if row.get(f"{channel}_rank") is not None]
+        metrics[f"retrieval_{channel}_presence_at_5"] = float(bool(attributed))
+        metrics[f"retrieval_{channel}_hit_rate"] = float(any(
+            primary_ids.intersection(_matched_qrel_ids(row, qrels)) for row in attributed
+        ))
 
     for k in ks:
         hits = sum(1 for qid, position in matched_qrels.items() if position <= k and qid in primary_ids)
@@ -283,10 +275,8 @@ def _failure_reason_key(raw: Any) -> str:
 
 
 def compute_gate_metrics(samples: list[dict[str, Any]]) -> GateMetrics:
-    total = max(1, len(samples))
+    total = 0
     blocked = 0
-    blocked_beneficial = 0
-    blocked_false_kill = 0
     dist: dict[str, int] = {}
     labeled_total = 0
     true_positive = 0
@@ -295,40 +285,48 @@ def compute_gate_metrics(samples: list[dict[str, Any]]) -> GateMetrics:
 
     for sample in samples:
         status = str(sample.get("status") or "")
+        if status not in {"ok", "failed", "blocked"}:
+            dist["unscored"] = dist.get("unscored", 0) + 1
+            continue
+        total += 1
         is_blocked = status != "ok"
         if is_blocked:
             blocked += 1
 
         gate_label = sample.get("gate_label")
         should_block = None
-        if isinstance(gate_label, dict) and "should_block" in gate_label:
+        if isinstance(gate_label, dict) and isinstance(gate_label.get("should_block"), bool):
             should_block = bool(gate_label.get("should_block"))
         if should_block is not None:
             labeled_total += 1
             if is_blocked and should_block:
                 true_positive += 1
-                blocked_beneficial += 1
             elif is_blocked and not should_block:
                 false_positive += 1
-                blocked_false_kill += 1
             elif (not is_blocked) and should_block:
                 false_negative += 1
         key = _failure_reason_key(sample.get("failure_reason")) if is_blocked else "ok"
         dist[key] = int(dist.get(key, 0)) + 1
 
-    denominator = float(max(1, labeled_total))
-    metrics = {
-        "gate_block_rate": float(blocked) / float(total),
-        "gate_block_benefit_rate": float(blocked_beneficial) / denominator,
-        "gate_false_kill_rate": float(blocked_false_kill) / denominator,
-        "gate_miss_rate": float(false_negative) / denominator,
-    }
+    positives = true_positive + false_negative
+    negatives = labeled_total - positives
+    metrics = {}
+    if total:
+        metrics["gate_block_rate"] = blocked / total
+    if true_positive + false_positive:
+        metrics["gate_block_benefit_rate"] = true_positive / (true_positive + false_positive)
+    if negatives:
+        metrics["gate_false_kill_rate"] = false_positive / negatives
+    if positives:
+        metrics["gate_miss_rate"] = false_negative / positives
     return GateMetrics(
         metrics=metrics,
         distributions={
             "failure_reason_distribution": dist,
             "labeled_counts": {
                 "labeled_total": labeled_total,
+                "should_block": positives,
+                "should_pass": negatives,
                 "true_positive": true_positive,
                 "false_positive": false_positive,
                 "false_negative": false_negative,

@@ -3,6 +3,8 @@
 import re
 from typing import Any
 
+from riskagent_agenticrag.tenor_matrix import cells_supported
+
 
 def _extract_numbers(text: str) -> list[float]:
     raw_text = str(text or "")
@@ -249,7 +251,7 @@ def evidence_gate(
                         "best_coverage_ratio": round(best_ratio, 4),
                     },
                 }
-            if not numeric_supported:
+            if not numeric_supported or not cells_supported(statement, linked_texts):
                 return {
                     "category": "evidence_numeric_mismatch",
                     "message": "Claim numbers are not supported by linked evidence snippets",

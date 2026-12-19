@@ -170,18 +170,10 @@ def _nested_debug_value(debug: dict[str, Any], key: str) -> Any:
     return None
 
 
-def _sample_contexts(docs: list[Any], *, max_docs: int = 5, max_chars: int = 1800) -> list[str]:
-    """评测上下文应尽量贴近生成链路, 优先使用 expanded_text."""
-    contexts: list[str] = []
-    for d in docs[:max_docs]:
-        meta = getattr(d, "metadata", {}) or {}
-        if not isinstance(meta, dict):
-            meta = {}
-        text = str(meta.get("expanded_text") or getattr(d, "page_content", "") or "").strip()
-        if not text:
-            continue
-        contexts.append(text[:max_chars])
-    return contexts
+def _sample_contexts(docs: list[Any], *, max_docs: int | None = None, max_chars: int = 900) -> list[str]:
+    from riskagent_agenticrag.llm.generate import evidence_windows
+
+    return [text for _, _, text in evidence_windows(docs[:max_docs], max_chars_per_doc=max_chars)]
 
 
 def _parse_retrieval_ks(text: str) -> list[int]:
@@ -354,9 +346,9 @@ def run_evaluation(
     samples: list[dict[str, Any]] = []
     seen_qids: set[str] = set()
     fresh_samples = 0
-    checkpoint_key = run_key(items, resolved_split, eval_final_k) if ckpt_path else ""
+    checkpoint_key = run_key(items, resolved_split, eval_final_k, persist_dir=persist_dir)
     if ckpt_path is not None:
-        samples = restore(ckpt_path, items, checkpoint_key)
+        samples = restore(ckpt_path, items, checkpoint_key, strict=True)
         seen_qids.update(str(row["id"]) for row in samples)
         logger.info("eval_progress: loaded %d checkpointed samples from %s", len(samples), ckpt_path)
 
@@ -590,6 +582,8 @@ def run_evaluation(
 
     report: dict[str, Any] = {
         "generated_at": _utc_now_iso(),
+        "evaluation_version": "eval-v2",
+        "run_key": checkpoint_key,
         "split": resolved_split,
         "inputs": {
             "split": resolved_split,

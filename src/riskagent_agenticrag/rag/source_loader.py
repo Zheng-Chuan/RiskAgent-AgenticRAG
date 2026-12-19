@@ -100,7 +100,12 @@ def _extract_pdf_tables(path: pathlib.Path) -> list[Document]:
                         continue
                     if sum(1 for r in valid_rows for c in r if str(c or "").strip()) < 4:
                         continue
+                    from riskagent_agenticrag.tenor_matrix import parse_matrix
+
                     md = table_to_markdown(valid_rows)
+                    matrix = parse_matrix(md)
+                    if matrix:
+                        md = matrix.render()
                     if len(md.strip()) < 30:
                         continue
                     docs.append(

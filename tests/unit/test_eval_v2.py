@@ -37,3 +37,23 @@ def test_index_and_settings_invalidate_checkpoint(tmp_path, monkeypatch):
     updated = key()
     monkeypatch.setenv("RISKAGENT_MAX_PER_SOURCE", "17")
     assert len({original, updated, key()}) == 3
+
+
+def test_citation_rate_is_read_from_graded_details():
+    report = {"metrics": {}, "samples": [{"id": "q1"}], "citation_precision": {
+        "ok": True, "details": [{"id": "q1", "mode": "llm"}],
+        "metrics": {"judged": 1, "hallucination_rate_in_citations": 0.5},
+    }}
+    config = {"metrics": {"hallucination_rate_in_citations": {"maximum": 0.2, "required": True}}}
+    def reason():
+        return evaluate_threshold_gate(report=report, baseline_diff=None, config=config)["failures"][0]["reason"]
+
+    assert reason() == "above_maximum"
+    report["citation_precision"]["details"][0]["mode"] = "heuristic_fallback"
+    assert reason() == "missing_metric"
+
+
+def test_missing_relevance_labels_do_not_count_as_misses():
+    row = {"qrels": [{"chunk_id": "a", "relevance": 2}], "retrieved_docs": [{"chunk_id": "a"}]}
+    assert compute_retrieval_metrics([row, {}], ks=[5]).metrics["retrieval_recall_at_5"] == 1
+    assert not compute_retrieval_metrics([{}], ks=[5]).metrics

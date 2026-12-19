@@ -146,19 +146,11 @@ def _matched_qrel_ids(row: dict[str, Any], qrels: list[dict[str, Any]]) -> list[
     return matches
 
 
-def _is_row_relevant(row: dict[str, Any], qrels: list[dict[str, Any]]) -> bool:
-    return bool(_matched_qrel_ids(row, qrels))
-
-
 def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> dict[str, float]:
     qrels = _sample_qrels(sample)
     rows = _retrieved_rows(sample)
     if not qrels:
-        metrics = {"retrieval_mrr": 0.0}
-        for k in ks:
-            metrics[f"retrieval_recall_at_{k}"] = 0.0
-            metrics[f"retrieval_ndcg_at_{k}"] = 0.0
-        return metrics
+        return {}
 
     qrel_relevance = {
         (_normalize_id(qrel.get("qrel_id")) or f"qrel_{index}"): max(1, int(qrel.get("relevance", 1)))
@@ -226,17 +218,14 @@ def compute_retrieval_metrics(samples: list[dict[str, Any]], *, ks: list[int]) -
         clean_ks = [1, 3, 5]
 
     per_sample = per_sample_retrieval_metrics(samples, ks=clean_ks)
-    if not per_sample:
-        empty: dict[str, float] = {"retrieval_mrr": 0.0}
-        for k in clean_ks:
-            empty[f"retrieval_recall_at_{k}"] = 0.0
-            empty[f"retrieval_ndcg_at_{k}"] = 0.0
-        return RetrievalMetrics(metrics=empty, slice_metrics={})
+    labeled = [row for row in per_sample if row]
+    if not labeled:
+        return RetrievalMetrics(metrics={}, slice_metrics={})
 
     metric_names = sorted({name for sample_metrics in per_sample for name in sample_metrics})
     metrics: dict[str, float] = {}
     for name in metric_names:
-        values = [float(sample_metrics.get(name, 0.0)) for sample_metrics in per_sample]
+        values = [float(sample_metrics.get(name, 0.0)) for sample_metrics in labeled]
         metrics[name] = float(mean(values)) if values else 0.0
 
     slice_metrics: dict[str, dict[str, float]] = {}
@@ -252,6 +241,9 @@ def compute_retrieval_metrics(samples: list[dict[str, Any]], *, ks: list[int]) -
             grouped_samples.setdefault(key, []).append(sample)
     for tag, subset in grouped_samples.items():
         subset_metrics = [_compute_single_retrieval_metrics(sample, clean_ks) for sample in subset]
+        subset_metrics = [row for row in subset_metrics if row]
+        if not subset_metrics:
+            continue
         slice_metrics[tag] = {
             name: float(mean([float(row.get(name, 0.0)) for row in subset_metrics])) if subset_metrics else 0.0
             for name in metric_names
@@ -505,7 +497,8 @@ def compute_confidence_intervals(
                 isinstance(c, dict) and is_valid_citation(c) for c in citations
             )
         citation_flags.append(1.0 if has_valid else 0.0)
-        gate_flags.append(0.0 if str(sample.get("status") or "") == "ok" else 1.0)
+        if sample.get("status") in {"ok", "failed", "blocked"}:
+            gate_flags.append(float(sample["status"] != "ok"))
     series["citations_coverage"] = citation_flags
     series["gate_block_rate"] = gate_flags
 

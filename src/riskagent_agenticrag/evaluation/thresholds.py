@@ -44,6 +44,26 @@ def _ci_bound(entry: Any, key: str, fallback: float | None) -> float | None:
         return fallback
 
 
+def citation_rates(report: dict[str, Any]) -> dict[str, float]:
+    """Only promote complete measurements. A fallback judge is a different experiment."""
+    block = report.get("citation_precision")
+    if not isinstance(block, dict) or not block.get("ok"):
+        return {}
+    stats = block.get("metrics") or {}
+    samples = report.get("samples") or []
+    details = block.get("details") or []
+    if (not samples or stats.get("judged") != len(samples) or len(details) != len(samples)
+            or stats.get("errors") or stats.get("skipped")
+            or any(row.get("mode") == "heuristic_fallback" for row in details)):
+        return {}
+    rates = {}
+    for key in ("citation_precision", "hallucination_rate_in_citations"):
+        value = stats.get(key)
+        if type(value) in (float, int) and 0 <= value <= 1:
+            rates[key] = float(value)
+    return rates
+
+
 def evaluate_threshold_gate(
     *,
     report: dict[str, Any],
@@ -53,6 +73,11 @@ def evaluate_threshold_gate(
     metrics = report.get("metrics")
     if not isinstance(metrics, dict):
         metrics = {}
+
+    if "citation_precision" in report:
+        metrics = dict(metrics)
+        metrics.pop("hallucination_rate_in_citations", None)
+        metrics.update(citation_rates(report))
 
     defaults = config.get("default")
     if not isinstance(defaults, dict):

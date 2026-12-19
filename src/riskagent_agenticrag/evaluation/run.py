@@ -55,7 +55,7 @@ from riskagent_agenticrag.evaluation.reporting import (
     load_report,
     write_report,
 )
-from riskagent_agenticrag.evaluation.thresholds import evaluate_threshold_gate, load_thresholds
+from riskagent_agenticrag.evaluation.thresholds import citation_rates, evaluate_threshold_gate, load_thresholds
 from riskagent_agenticrag.indexing.indexer import incremental_index
 from riskagent_agenticrag.orchestration.langgraph_runner import run_langgraph_agentic_chat
 from riskagent_agenticrag.rag.pipeline import extract_citations
@@ -646,6 +646,7 @@ def run_evaluation(
 
     report["answer_eval"] = answer_eval
     report["citation_precision"] = citation_precision_result
+    report["metrics"].update(citation_rates(report))
     if answer_eval.get("ok") and isinstance(answer_eval.get("metrics"), dict):
         for k, v in answer_eval["metrics"].items():
             try:

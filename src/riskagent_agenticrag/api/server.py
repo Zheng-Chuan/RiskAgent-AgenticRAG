@@ -29,7 +29,7 @@ from riskagent_agenticrag.api.schemas import (
     HealthResponse,
     ReadyResponse,
 )
-from riskagent_agenticrag.app import RiskAgentSystem
+from riskagent_agenticrag.app import RiskAgentSystem, public_result
 from riskagent_agenticrag.config.settings import settings
 from riskagent_agenticrag.constants import (
     DEFAULT_API_HOST,
@@ -130,12 +130,12 @@ def _error_from_exc(exc: Exception) -> ApiError:
     """从异常构造错误响应."""
     msg = str(exc)
     if "Missing LLM API key" in msg:
-        return ApiError(error_code="llm_missing_key", message=msg, retryable=False)
+        return ApiError(error_code="llm_missing_key", message="Model configuration unavailable", retryable=False)
     if "Index not found" in msg or "Index not ready" in msg:
-        return ApiError(error_code="index_not_ready", message=msg, retryable=False)
+        return ApiError(error_code="index_not_ready", message="Index unavailable", retryable=False)
     if "Ollama call failed" in msg:
-        return ApiError(error_code="llm_unreachable", message=msg, retryable=True)
-    return ApiError(error_code="internal_error", message=msg, retryable=True)
+        return ApiError(error_code="llm_unreachable", message="Model unavailable", retryable=True)
+    return ApiError(error_code="internal_error", message="Request failed", retryable=True)
 
 
 def _error_from_http(*, code: int, detail: Any) -> ApiError:
@@ -196,6 +196,7 @@ def _make_response(
     out: dict[str, Any],
     latency_ms: float | None = None,
 ) -> AskResponse:
+    out = public_result(out) if out else {}
     status_val = str(out.get("status") or "ok")
     failure_reason = out.get("failure_reason")
     debug = dict(out.get("debug") or {})
@@ -245,7 +246,7 @@ def _record_metrics(
     _REQ_TOTAL.labels(path=path, method=method, status=str(code)).inc()
     _REQ_LAT_MS.labels(path=path, method=method).observe(dur)
     try:
-        debug = (out or {}).get("debug") or {} if isinstance(out, dict) else {}
+        debug = public_result(out).get("debug") or {} if isinstance(out, dict) else {}
         rv = debug.get("retriever_version") or {}
         log = {
             "request_id": request_id,

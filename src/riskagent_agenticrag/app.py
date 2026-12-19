@@ -18,6 +18,36 @@ from riskagent_agenticrag.rag.pipeline import extract_citations
 from riskagent_agenticrag.rag.retriever_factory import build_retriever
 
 
+_SAFE_CATEGORIES = {
+    "refusal_incomplete", "retrieval_empty", "no_evidence", "refusal_unclear",
+    "evidence_incomplete", "evidence_missing", "evidence_not_found",
+    "evidence_not_supporting", "evidence_numeric_mismatch",
+    "numeric_stated_without_evidence", "numeric_calculated_mismatch",
+    "prompt_injection_detected",
+}
+
+
+def public_result(out: dict[str, Any]) -> dict[str, Any]:
+    """Keep rejected drafts and intermediate model traces inside the evaluation boundary."""
+    if out.get("status") == "ok" and not out.get("failure_reason"):
+        return out
+    reason = out.get("failure_reason")
+    category = reason.get("category") if isinstance(reason, dict) else None
+    if not isinstance(category, str) or category not in _SAFE_CATEGORIES:
+        category = "verification_failed"
+    failed = out.get("status") == "failed" or bool(reason) and out.get("status") == "ok"
+    result = {
+        "status": "failed" if failed else "error",
+        "answer": ("The available evidence could not verify this answer." if failed
+                   else "The request could not be completed."),
+        "failure_reason": {"category": category},
+        "claims": [], "citations": [], "evidence_set": [], "decision_log": [],
+    }
+    if out.get("runner") in ("langgraph", "agentic"):
+        result["runner"] = out["runner"]
+    return result
+
+
 class RiskAgentSystem:
     """RiskAgent RAG 系统核心类"""
 
@@ -87,7 +117,7 @@ class RiskAgentSystem:
         if "docs" in out:
             del out["docs"]
 
-        return out
+        return public_result(out)
 
     def _merge_history(self, *, question: str, history: list[tuple[str, str]] | None) -> str:
         if not history:

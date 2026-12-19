@@ -62,7 +62,7 @@ def _cmd_ask(args: argparse.Namespace) -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(out, ensure_ascii=False, indent=2))
-    if str(out.get("status") or "") == "error":
+    if out.get("status") != "ok":
         return 2
     return 0
 
@@ -80,7 +80,8 @@ def _cmd_chat(args: argparse.Namespace) -> int:
         out = system.chat(user_text, history=history, max_rounds=int(args.max_rounds), request_id=request_id)
         answer = str(out.get("answer", "")).strip() or str(out.get("message", "")).strip()
         print(answer)
-        history.append((user_text, answer))
+        if out.get("status") == "ok":
+            history.append((user_text, answer))
     return 0
 
 

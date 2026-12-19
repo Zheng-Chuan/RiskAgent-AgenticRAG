@@ -20,7 +20,7 @@ from riskagent_agenticrag.rag.retriever_factory import build_retriever
 
 
 # The generation contract explicitly reserves this line for an unverifiable core answer.
-_MISSING_CORE = re.compile(r"^\s*(?:[-*]\s*)?Missing evidence:", re.I | re.M)
+_MISSING_CORE = re.compile(r"\A\s*(?:(?:1[.)]\s*)?TL;?DR\s*:?\s+)?(?:[-*]\s*)?Missing evidence:", re.I)
 _SAFE_CATEGORIES = {
     "refusal_incomplete", "retrieval_empty", "no_evidence", "refusal_unclear",
     "evidence_incomplete", "evidence_missing", "evidence_not_found",

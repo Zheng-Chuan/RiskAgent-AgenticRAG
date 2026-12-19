@@ -41,3 +41,8 @@ def test_explicit_missing_core_blocks_tangential_values_even_when_runner_says_ok
     assert result["status"] == "failed" and result["failure_reason"]["category"] == "no_evidence"
     assert "22%" not in str(result)
     assert _make_response(request_id="test", out=row).status == "failed"
+
+
+def test_partial_qualification_is_not_a_core_refusal():
+    row = {"status": "ok", "answer": "1) TLDR\n- Net price was 10.\nMissing evidence: later years."}
+    assert public_result(row) == row

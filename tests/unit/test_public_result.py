@@ -33,3 +33,11 @@ def test_verified_answer_preserved():
     out = {"status": "ok", "answer": "verified", "citations": [{"chunk_id": "a"}]}
     assert public_result(out) == out
     assert _make_response(request_id="test", out=out).answer == "verified"
+
+
+def test_explicit_missing_core_blocks_tangential_values_even_when_runner_says_ok():
+    row = {"status": "ok", "answer": "1) TLDR\n- Missing evidence: net price\nOther data: 22%"}
+    result = public_result(row)
+    assert result["status"] == "failed" and result["failure_reason"]["category"] == "no_evidence"
+    assert "22%" not in str(result)
+    assert _make_response(request_id="test", out=row).status == "failed"

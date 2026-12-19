@@ -4,6 +4,7 @@ Facade 模式，封装 RAG 系统的核心业务逻辑，供 UI 和 CLI 调用�
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from riskagent_agenticrag.agents.agentic_rag_runner import run_agentic_rag
@@ -18,6 +19,8 @@ from riskagent_agenticrag.rag.pipeline import extract_citations
 from riskagent_agenticrag.rag.retriever_factory import build_retriever
 
 
+# The generation contract explicitly reserves this line for an unverifiable core answer.
+_MISSING_CORE = re.compile(r"^\s*(?:[-*]\s*)?Missing evidence:", re.I | re.M)
 _SAFE_CATEGORIES = {
     "refusal_incomplete", "retrieval_empty", "no_evidence", "refusal_unclear",
     "evidence_incomplete", "evidence_missing", "evidence_not_found",
@@ -29,9 +32,11 @@ _SAFE_CATEGORIES = {
 
 def public_result(out: dict[str, Any]) -> dict[str, Any]:
     """Keep rejected drafts and intermediate model traces inside the evaluation boundary."""
-    if out.get("status") == "ok" and not out.get("failure_reason"):
-        return out
     reason = out.get("failure_reason")
+    if out.get("status") == "ok" and not reason:
+        if not _MISSING_CORE.search(str(out.get("answer") or "")):
+            return out
+        reason = {"category": "no_evidence"}
     category = reason.get("category") if isinstance(reason, dict) else None
     if not isinstance(category, str) or category not in _SAFE_CATEGORIES:
         category = "verification_failed"

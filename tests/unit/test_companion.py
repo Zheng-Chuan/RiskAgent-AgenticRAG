@@ -62,3 +62,27 @@ def test_weight_companion_stays_with_parent():
     )
     rule.metadata["parent_id"] = "other"
     assert CompanionIndex([anchor, rule]).include(question, [anchor], 2) == [anchor]
+
+
+def test_legacy_projection_requires_an_unambiguous_exact_anchor_and_sibling():
+    meta = {"source": "paper", "page": 2, "parent_id": "p", "document_version": "v1"}
+    anchor = Document(
+        page_content="Reference credit spread vega risk for the current credit exposure bucket",
+        metadata=dict(meta, chunk_id="a", chunk_index=0),
+    )
+    rule = Document(
+        page_content="for the current credit exposure bucket Risk weights for reference credit spread volatilities are set to 60%.",
+        metadata=dict(meta, chunk_id="b", chunk_index=1),
+    )
+    legacy = Document(page_content=anchor.page_content, metadata=dict(meta, chunk_id="a"))
+    question = "Reference credit spread vega risk weight?"
+    idx = CompanionIndex([anchor, rule])
+    assert idx.include(question, [legacy], 2)[1].metadata["chunk_id"] == "b"
+    assert "chunk_index" not in legacy.metadata
+    for key in (*meta, "chunk_id", "chunk_index"):
+        wrong = Document(page_content=legacy.page_content, metadata={**legacy.metadata, key: "other"})
+        assert idx._weight_rule(question, [wrong]) is None
+    for extra in (rule, anchor):
+        assert CompanionIndex([anchor, rule, extra])._weight_rule(question, [legacy]) is None
+    legacy.page_content += " changed"
+    assert idx._weight_rule(question, [legacy]) is None

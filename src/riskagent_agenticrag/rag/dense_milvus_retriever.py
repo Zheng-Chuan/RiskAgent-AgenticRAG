@@ -12,6 +12,7 @@ from riskagent_agenticrag.indexing.milvus_store import (
     build_milvus_client,
     ensure_collection,
     search,
+    supports_chunk_index,
 )
 from riskagent_agenticrag.rag.embeddings import build_embeddings
 
@@ -36,13 +37,17 @@ class DenseMilvusRetriever:
         )
         self._client = build_milvus_client(persist_dir=self._persist_dir)
         ensure_collection(client=self._client, config=self._milvus_cfg, dim=int(dim))
+        self._include_position = supports_chunk_index(self._client, self._milvus_cfg)
 
     def invoke(self, query: str) -> list[Document]:
         q = str(query or "").strip()
         if not q:
             return []
         vec = self._embeddings.embed_query(q)
-        rows = search(client=self._client, config=self._milvus_cfg, vector=list(vec), limit=int(self._config.k))
+        rows = search(
+            client=self._client, config=self._milvus_cfg, vector=list(vec),
+            limit=int(self._config.k), include_position=self._include_position,
+        )
         docs: list[Document] = []
         for rank, r in enumerate(rows, start=1):
             meta: dict[str, Any] = {
@@ -59,6 +64,8 @@ class DenseMilvusRetriever:
                 "end_line": int(r.get("end_line", 0) or 0),
                 "dense_rank": int(rank),
             }
+            if type(r.get("chunk_index")) is int and r["chunk_index"] >= 0:
+                meta["chunk_index"] = r["chunk_index"]
             if isinstance(r.get("score"), (int, float)):
                 meta["dense_score"] = float(r["score"])
             docs.append(Document(page_content=str(r.get("text", "") or ""), metadata=meta))

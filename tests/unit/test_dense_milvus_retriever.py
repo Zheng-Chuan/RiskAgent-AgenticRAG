@@ -53,7 +53,7 @@ class TestDenseMilvusRetrieverInvoke:
                 {"chunk_id": "c1", "source": "a.md", "text": "FRTB content",
                  "file_type": "md", "parent_id": "p1", "section_path": "sec",
                  "context_brief": "brief", "start_index": 0, "page": 1,
-                 "start_line": 0, "end_line": 10, "score": 0.95},
+                 "start_line": 0, "end_line": 10, "chunk_index": 0, "score": 0.95},
             ]
             docs = retriever.invoke("what is FRTB")
         assert len(docs) == 1
@@ -61,6 +61,7 @@ class TestDenseMilvusRetrieverInvoke:
         assert doc.page_content == "FRTB content"
         assert doc.metadata["chunk_id"] == "c1"
         assert doc.metadata["source"] == "a.md"
+        assert doc.metadata["chunk_index"] == 0
         assert doc.metadata["dense_rank"] == 1
         assert doc.metadata["dense_score"] == 0.95
 
@@ -115,3 +116,4 @@ class TestDenseMilvusRetrieverInvoke:
         assert docs[0].metadata["chunk_id"] == ""
         assert docs[0].metadata["start_index"] == 0
         assert docs[0].metadata["page"] == 0
+        assert "chunk_index" not in docs[0].metadata

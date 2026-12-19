@@ -331,3 +331,14 @@ class TestSearch:
         cfg = MilvusStoreConfig(collection_name="t", metric_type="COSINE", index_type="IVF_FLAT", nlist=128, nprobe=8)
         result = search(client=client, config=cfg, vector=[0.1] * 64, limit=5)
         assert len(result) == 3
+
+
+@pytest.mark.parametrize("modern", [True, False])
+def test_position_projection_respects_existing_schema(modern):
+    from riskagent_agenticrag.indexing.milvus_store import supports_chunk_index
+
+    client = MagicMock()
+    client.describe_collection.return_value = {"fields": [{"name": "chunk_index"}] if modern else []}
+    cfg = MilvusStoreConfig("test", "IP", "IVF_FLAT", 1, 1)
+    search(client=client, config=cfg, vector=[0.1], limit=1, include_position=supports_chunk_index(client, cfg))
+    assert ("chunk_index" in client.search.call_args.kwargs["output_fields"]) is modern

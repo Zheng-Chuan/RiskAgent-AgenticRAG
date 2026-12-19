@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from riskagent_agenticrag.indexing.milvus_store import (
     drop_collection,
     ensure_collection,
     insert_chunks,
+    supports_chunk_index,
 )
 from riskagent_agenticrag.rag.advanced_index import (
     HYDE_CORPUS_FILENAME,
@@ -321,6 +323,7 @@ def incremental_index(
         manifest["sources"] = src_map
     ensure_collection(client=client, config=cfg, dim=int(dim))
 
+    include_position = supports_chunk_index(client, cfg)
     indexed_sources: list[str] = []
     skipped_sources: list[str] = []
     chunk_indexed = 0
@@ -358,7 +361,14 @@ def incremental_index(
         for c, brief in zip(chunks, briefs, strict=False):
             c.metadata["context_brief"] = brief
 
-        delete_by_source(client=client, config=cfg, source=src)
+        # Preserve the current source until all new input and vectors validate.
+        if not chunks or any(not c.page_content.strip() for c in chunks):
+            raise ValueError("source produced no usable chunks")
+        if include_position and any(
+            type(c.metadata.get("chunk_index")) is not int or c.metadata["chunk_index"] < 0
+            for c in chunks
+        ):
+            raise ValueError("invalid chunk position")
 
         # embedding 输入 (RFC-006 C2): contextual_briefs_embed=False 时 brief 只存元数据
         # 供 BM25 变体使用, embedding 保持纯 chunk 文本 (规避已实证的术语稀释).
@@ -366,12 +376,15 @@ def incremental_index(
         texts = _embedding_texts(chunks, inject_brief=embed_inject_brief)
         vecs = embeddings.embed_documents(texts) if texts else []
         rows: list[dict[str, Any]] = []
-        for c, v in zip(chunks, vecs, strict=False):
+        for c, v in zip(chunks, vecs, strict=True):
+            if len(v) != dim or not all(math.isfinite(x) for x in v):
+                raise ValueError("invalid embedding")
             meta = c.metadata or {}
             rows.append(
                 {
                     "chunk_id": str(meta.get("chunk_id", "")),
                     "vector": list(v),
+                    **({"chunk_index": meta["chunk_index"]} if include_position else {}),
                     "text": str(c.page_content or ""),
                     "source": str(meta.get("source", "")),
                     "file_type": str(meta.get("file_type", "")),
@@ -386,6 +399,9 @@ def incremental_index(
                 }
             )
 
+        summary_docs = build_summary_docs(parents)
+        hyde_docs = build_hyde_docs(parents)
+        delete_by_source(client=client, config=cfg, source=src)
         insert_chunks(client=client, config=cfg, rows=rows)
         chunk_indexed += len(rows)
 
@@ -395,11 +411,9 @@ def incremental_index(
         parent_path = persist_dir / PARENT_CORPUS_FILENAME
         _upsert_jsonl(path=parent_path, source=src, docs=parents)
 
-        summary_docs = build_summary_docs(parents)
         summary_path = persist_dir / SUMMARY_CORPUS_FILENAME
         _upsert_jsonl(path=summary_path, source=src, docs=summary_docs)
 
-        hyde_docs = build_hyde_docs(parents)
         hyde_path = persist_dir / HYDE_CORPUS_FILENAME
         _upsert_jsonl(path=hyde_path, source=src, docs=hyde_docs)
 

@@ -134,16 +134,29 @@ class CompanionIndex:
             meta = anchor.metadata
             if "reference credit spread vega" not in " ".join(anchor.page_content.lower().split()):
                 continue
-            if not meta.get("parent_id") or not isinstance(meta.get("chunk_index"), int):
+            if not all(meta.get(k) for k in ("source", "parent_id", "chunk_id")) or meta.get("page") is None:
                 continue
-            for doc, _, _ in self.passages:
-                other = doc.metadata
-                if (
-                    all(meta.get(k) == other.get(k) for k in ("source", "page", "parent_id"))
-                    and other.get("chunk_index") == meta["chunk_index"] + 1
-                    and _vega_weights([anchor.page_content, doc.page_content])
-                ):
-                    return doc, "adjacent_weight_rule"
+            # Old dense indexes lack ordinals. A matching title alone cannot
+            # identify a sibling. Verify both identity and text against sparse.
+            fields = ("source", "page", "parent_id", "document_version", "snapshot_id")
+            group = [
+                doc for doc, _, _ in self.passages
+                if all(doc.metadata.get(k) == meta.get(k) for k in fields)
+            ]
+            same = [doc for doc in group if doc.metadata.get("chunk_id") == meta["chunk_id"]]
+            if len(same) != 1 or same[0].page_content != anchor.page_content:
+                continue
+            pos = same[0].metadata.get("chunk_index")
+            if type(pos) is not int or pos < 0 or (
+                "chunk_index" in meta and (type(meta["chunk_index"]) is not int or meta["chunk_index"] != pos)
+            ):
+                continue
+            siblings = [
+                doc for doc in group
+                if type(doc.metadata.get("chunk_index")) is int and doc.metadata["chunk_index"] == pos + 1
+            ]
+            if len(siblings) == 1 and len(_vega_weights([anchor.page_content, siblings[0].page_content])) == 1:
+                return siblings[0], "adjacent_weight_rule"
         return None
 
     def include(self, question: str, docs: list[Document], k: int) -> list[Document]:

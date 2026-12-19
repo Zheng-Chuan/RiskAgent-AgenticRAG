@@ -51,6 +51,7 @@ def ensure_collection(*, client: MilvusClient, config: MilvusStoreConfig, dim: i
         FieldSchema(name="section_path", dtype=DataType.VARCHAR, max_length=1024),
         FieldSchema(name="context_brief", dtype=DataType.VARCHAR, max_length=2048),
         FieldSchema(name="chunk_type", dtype=DataType.VARCHAR, max_length=16),
+        FieldSchema(name="chunk_index", dtype=DataType.INT64),
         FieldSchema(name="start_index", dtype=DataType.INT64),
         FieldSchema(name="page", dtype=DataType.INT64),
         FieldSchema(name="start_line", dtype=DataType.INT64),
@@ -94,6 +95,15 @@ def delete_by_source(*, client: MilvusClient, config: MilvusStoreConfig, source:
             client.delete(collection_name=str(config.collection_name), expr=expr)
 
 
+def supports_chunk_index(client: MilvusClient, config: MilvusStoreConfig) -> bool:
+    """Inspect once per reader or indexing run. Never mutate a legacy collection."""
+    describe = getattr(client, "describe_collection", None)
+    if not callable(describe):
+        return False
+    schema = describe(collection_name=str(config.collection_name))
+    return any(f.get("name") == "chunk_index" for f in schema.get("fields", []))
+
+
 def insert_chunks(*, client: MilvusClient, config: MilvusStoreConfig, rows: list[dict[str, Any]]) -> None:
     """分批插入向量数据, 避免 gRPC 消息超限 (默认 64MB).
 
@@ -129,7 +139,7 @@ def drop_collection(*, client: MilvusClient, config: MilvusStoreConfig) -> bool:
         return False
 
 
-def search(*, client: MilvusClient, config: MilvusStoreConfig, vector: list[float], limit: int) -> list[dict[str, Any]]:
+def search(*, client: MilvusClient, config: MilvusStoreConfig, vector: list[float], limit: int, include_position: bool = False) -> list[dict[str, Any]]:
     # Milvus Lite 重启后集合处于 released 状态, 搜索前必须 load.
     try:
         client.load_collection(collection_name=str(config.collection_name))
@@ -148,6 +158,7 @@ def search(*, client: MilvusClient, config: MilvusStoreConfig, vector: list[floa
             "section_path",
             "context_brief",
             "chunk_type",
+            *(["chunk_index"] if include_position else []),
             "start_index",
             "page",
             "start_line",
@@ -182,6 +193,7 @@ def search(*, client: MilvusClient, config: MilvusStoreConfig, vector: list[floa
                 "section_path",
                 "context_brief",
                 "chunk_type",
+                "chunk_index",
                 "start_index",
                 "page",
                 "start_line",

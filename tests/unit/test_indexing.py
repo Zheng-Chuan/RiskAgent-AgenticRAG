@@ -365,3 +365,24 @@ class TestMilvusUnavailable:
         mock_client.create_collection.side_effect = RuntimeError("Milvus unreachable")
         with pytest.raises(RuntimeError, match="Milvus unreachable"):
             ensure_collection(client=mock_client, config=milvus_config, dim=768)
+
+
+@pytest.mark.parametrize("vectors", [[], [[float("nan"), 1.0]], [[1.0]]])
+def test_prepare_vectors_before_removing_old_source(tmp_path, monkeypatch, vectors):
+    from riskagent_agenticrag.indexing import indexer
+
+    path = tmp_path / "source.md"
+    path.write_text("current")
+    doc = Document(page_content="current", metadata={"source": str(path), "chunk_id": "c", "chunk_index": 0})
+    embeddings = MagicMock()
+    embeddings.embed_query.return_value = [1.0, 0.5]
+    embeddings.embed_documents.return_value = vectors
+    monkeypatch.setattr(indexer, "load_sources", lambda *_: [doc])
+    monkeypatch.setattr(indexer, "build_embeddings", lambda: embeddings)
+    monkeypatch.setattr(indexer, "build_milvus_client", lambda **_: MagicMock())
+    monkeypatch.setattr(indexer, "ensure_collection", lambda **_: None)
+    monkeypatch.setattr(indexer, "build_parent_documents", lambda *_: [])
+    monkeypatch.setattr(indexer, "split_documents", lambda *a, **kw: [doc])
+    monkeypatch.setattr(indexer, "delete_by_source", lambda **_: pytest.fail("removed old source early"))
+    with pytest.raises(ValueError):
+        indexer.incremental_index(corpus_dir=tmp_path, persist_dir=tmp_path/"index")

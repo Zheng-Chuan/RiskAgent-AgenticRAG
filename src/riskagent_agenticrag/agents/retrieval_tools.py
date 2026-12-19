@@ -122,7 +122,7 @@ def _doc_to_dict(d: Document, score: float | None = None) -> dict[str, Any]:
             out[k] = str(meta.get(k))
     if meta.get("numeric_payload") is not None:
         out["numeric_payload"] = meta.get("numeric_payload")
-    for k in ("start_index", "start_line", "end_line", "page"):
+    for k in ("start_index", "start_line", "end_line", "page", "chunk_index"):
         if meta.get(k) is not None:
             try:
                 out[k] = int(meta.get(k))

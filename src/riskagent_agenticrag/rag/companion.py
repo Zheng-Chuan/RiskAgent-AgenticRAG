@@ -1,0 +1,86 @@
+"""Recover original-subject evidence after query rewriting and parent expansion."""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+
+from langchain_core.documents import Document
+
+from riskagent_agenticrag.rag.utils import doc_key
+
+
+def _terms(text: str) -> set[str]:
+    return {
+        term.rstrip("s")
+        for term in re.findall(r"[a-z]{3,}|\d+(?:\.\d+)?", text.lower())
+        if term not in {"the", "and", "are", "for", "with", "what", "how", "from", "under"}
+    }
+
+
+class CompanionIndex:
+    """Keep leading ranked evidence, reserve at most one slot for a source-linked companion."""
+
+    def __init__(self, docs: list[Document]):
+        self.tables = defaultdict(list)
+        self.overviews = []
+        for doc in docs:
+            meta = doc.metadata
+            if not meta.get("source") or not meta.get("chunk_id"):
+                continue
+            if meta.get("chunk_type") == "table" and meta.get("page") is not None:
+                self.tables[(meta["source"], meta["page"])].append((doc, _terms(doc.page_content)))
+            elif doc.page_content.lstrip().startswith("#") and len(doc.page_content) <= 900:
+                body = re.sub(r"(?im)^source:.*$", "", doc.page_content)
+                self.overviews.append((doc, " ".join(body.lower().split())))
+
+    def _select(self, question: str, docs: list[Document]) -> tuple[Document, str] | None:
+        terms = _terms(question)
+        if re.search(
+            r"\d|\b(?:amount|percentage|status|weight|correlations?|table|bucket)\b", question, re.I
+        ):
+            scores = []
+            for rank, anchor in enumerate(docs[:3]):
+                meta = anchor.metadata
+                key = meta.get("source"), meta.get("page")
+                for table, words in self.tables.get(key, []):
+                    matched = terms & words
+                    if len(matched) < 2 or not matched & _terms(anchor.page_content):
+                        continue
+                    if ("vega" in terms or "delta" in terms) and not (
+                        terms & {"vega", "delta"}
+                    ) <= words:
+                        continue
+                    scores.append((len(matched) / (rank + 1), -rank, table))
+            if scores:
+                return max(scores, key=lambda s: s[:2])[2], "same_page_table"
+
+        match = re.fullmatch(
+            r"(?:what (?:is|are)|define)\s+(?:the )?([\w -]+)[?.]?", question.strip(), re.I
+        )
+        if not match:
+            return None
+        term = match[1].lower()
+        if term.startswith("difference between "):
+            term = term.removeprefix("difference between ").replace(" and ", " vs ")
+        term = term.split(" in ")[0].strip()
+        if len(term) < 3 or len(term.split()) > 7:
+            return None
+        candidates = [
+            doc for doc, body in self.overviews if re.search(rf"\b{re.escape(term)}\b", body)
+        ]
+        if len(candidates) == 1:
+            return candidates[0], "overview_phrase"
+        return None
+
+    def include(self, question: str, docs: list[Document], k: int) -> list[Document]:
+        if k < 2 or not docs:
+            return docs
+        choice = self._select(question, docs)
+        if not choice:
+            return docs
+        target, reason = choice
+        if any(doc_key(d) == doc_key(target) for d in docs[:k]):
+            return docs
+        metadata = {**target.metadata, "indexing_sources": [reason]}
+        return docs[: k - 1] + [Document(page_content=target.page_content, metadata=metadata)]

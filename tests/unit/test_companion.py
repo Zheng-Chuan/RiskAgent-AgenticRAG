@@ -1,0 +1,36 @@
+from langchain_core.documents import Document
+from riskagent_agenticrag.rag.companion import CompanionIndex
+
+
+def document(cid, text, page=1, source="a", kind="text"):
+    return Document(
+        page_content=text, metadata=dict(source=source, page=page, chunk_id=cid, chunk_type=kind)
+    )
+
+
+def test_page_link_and_immutable_rankings():
+    anchor = document("a1", "Reform adoption status under clearing requirements")
+    unrelated = document("b1", "Clearing requirements by country", source="b", kind="table")
+    other_page = document("a2", "Clearing requirements by country", page=2, kind="table")
+    related = document("a3", "Clearing requirements by country", kind="table")
+    docs = [anchor, document("c", "other", source="c")]
+    query = "What was the status of clearing requirements?"
+    assert CompanionIndex([other_page, unrelated]).include(query, docs, 2) == docs
+    index = CompanionIndex([related, unrelated])
+    assert index.include(query, docs, 1) == docs
+    result = index.include(query, docs, 2)
+    assert result[0] is anchor and result[1].metadata["chunk_id"] == "a3"
+    assert index.include(query, result, 2) == result
+    assert "indexing_sources" not in related.metadata
+    assert index.include("What was the status of delta clearing requirements?", docs, 2) == docs
+
+
+def test_unique_original_subject():
+    term = document("1", "# Risk guide\n- Settlement exposure")
+    docs = [document("2", "Settlement"), document("3", "exposure")]
+    question = "What is settlement exposure?"
+    assert CompanionIndex([term]).include(question, docs, 2)[1].metadata["chunk_id"] == "1"
+    assert (
+        CompanionIndex([term, document("4", term.page_content)]).include(question, docs, 2) == docs
+    )
+    assert CompanionIndex([term]).include("Explain counterparty risk", docs, 2) == docs

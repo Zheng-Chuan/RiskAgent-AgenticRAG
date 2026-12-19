@@ -14,6 +14,7 @@ from riskagent_agenticrag.rag.advanced_index import (
     load_summary_corpus,
     parent_corpus_by_id,
 )
+from riskagent_agenticrag.rag.companion import CompanionIndex
 from riskagent_agenticrag.rag.query_intelligence import _route_name
 from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
 from riskagent_agenticrag.rag.utils import doc_key, tokenize
@@ -109,6 +110,7 @@ class AdvancedIndexRetriever:
         self._persist_dir = persist_dir
         self._config = config
         self._definitions = glossary_index(sparse_docs or [])
+        self._companions = CompanionIndex(sparse_docs or [])
 
         self._parent_by_id = parent_corpus_by_id(persist_dir=persist_dir)
 
@@ -317,7 +319,11 @@ class AdvancedIndexRetriever:
 
     def ground_original_question(self, question: str, docs: list[Document]) -> list[Document]:
         """Recover the subject lost during rewrite without a second retrieval."""
-        return include_definition(question, docs, self._definitions, min(len(docs), int(self._config.final_k)))
+        k = int(self._config.final_k)
+        definition = include_definition(question, docs, self._definitions, min(len(docs), k))
+        if definition is not docs or not hasattr(self, "_companions"):
+            return definition
+        return self._companions.include(question, docs, k)
 
     def debug_stats(self) -> dict[str, Any]:
         base_debug = {}

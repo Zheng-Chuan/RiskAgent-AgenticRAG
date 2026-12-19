@@ -34,3 +34,13 @@ def test_unique_original_subject():
         CompanionIndex([term, document("4", term.page_content)]).include(question, docs, 2) == docs
     )
     assert CompanionIndex([term]).include("Explain counterparty risk", docs, 2) == docs
+
+
+def test_compound_term_from_independent_source():
+    docs = [document("a", "Collateral"), document("b", "margin")]
+    phrase = document("d", "Initial margin (IM) secures obligations.", source="z")
+    acronym = document("c", "IM means something else", source="b")
+    index = CompanionIndex([phrase, acronym])
+    result = index.include("What is initial margin (IM)?", docs, 2)
+    assert result[0] is docs[0] and result[1].metadata["chunk_id"] == "d"
+    assert index.include("What is variation margin (VM)?", docs, 2) == docs

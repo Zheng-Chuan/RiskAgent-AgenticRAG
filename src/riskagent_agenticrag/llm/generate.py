@@ -579,6 +579,30 @@ def _sanitize_answer_for_grounding(answer: str) -> str:
     return "\n\n".join(cleaned_blocks).strip()
 
 
+def _near_acronym(question: str, texts: list[str]) -> str | None:
+    """Quote a unique explicit definition without silently correcting an acronym."""
+    match = re.fullmatch(r"(?i:what is|define) ([A-Z][a-z]{1,4}[A-Z]{2,4})[?.]?", question.strip())
+    if not match:
+        return None
+    term = match[1]
+    context = "\n".join(texts)
+    if re.search(rf"\b{term}\b", context, re.I):
+        return None
+    variants = {term[:i] + c + term[i:] for i, c in enumerate(term) if c.islower()}
+    definitions = {
+        definition
+        for variant in variants
+        for definition in re.findall(rf"\b{variant} is [a-zA-Z ,'-]{{10,200}}\.", context)
+    }
+    if len(definitions) == 1:
+        return (
+            f"1) TLDR\n- Missing evidence: The sources do not define {term}. "
+            "Please confirm whether you meant this differently spelled term.\n"
+            f"- {definitions.pop()}"
+        )
+    return None
+
+
 def generate_answer(
     question: str,
     docs: list[Document],
@@ -587,7 +611,8 @@ def generate_answer(
 ) -> str:
     """统一入口: question + docs -> answer 字符串."""
     windows = evidence_windows(docs)
-    direct = exact_answer(question, [text for _, _, text in windows])
+    texts = [text for _, _, text in windows]
+    direct = exact_answer(question, texts) or _near_acronym(question, texts)
     if direct:
         _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
         return direct

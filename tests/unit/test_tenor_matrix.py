@@ -74,3 +74,23 @@ def test_vega_must_not_use_preceding_weight_table():
     claim = "Reference credit spread vega risk weight is 13%."
     assert not cells_supported(claim, [text])
     assert cells_supported(claim, [text + " have risk weight 13%."])
+
+
+def test_distinct_complete_bucket_rows_require_clarification():
+    q = "Liquidity horizon bucket boundaries beginning 0<=t<2?"
+    a = "|0≤t<2|2≤t<3|3≤t<∞|"
+    b = "|0≤t<2|2≤t<∞|"
+    assert not exact_answer(q, [a, a, b.replace("2≤", "3≤")])
+    answer = exact_answer(q, [a, b])
+    assert answer and "2 buckets" in answer and "3 buckets" in answer and "specify" in answer
+
+
+def test_repeated_letter_variant_is_not_an_alias():
+    from riskagent_agenticrag.llm.generate import _near_acronym
+
+    text = "AnnVA is the proposed annual adjustment."
+    question = "What is AnVA?"
+    answer = _near_acronym(question, [text])
+    assert answer and "Missing evidence" in answer and text in answer
+    assert not _near_acronym(question, [text, "AnVA"])
+    assert not _near_acronym(question, [text, text.replace("annual", "seasonal")])

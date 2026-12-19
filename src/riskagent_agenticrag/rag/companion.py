@@ -24,10 +24,25 @@ class CompanionIndex:
     def __init__(self, docs: list[Document]):
         self.tables = defaultdict(list)
         self.overviews = []
+        self.passages = []
         for doc in docs:
             meta = doc.metadata
             if not meta.get("source") or not meta.get("chunk_id"):
                 continue
+            if meta.get("chunk_type") != "table":
+                body = " ".join(doc.page_content.split())
+                self.passages.append(
+                    (
+                        doc,
+                        body.lower(),
+                        any(
+                            key == "".join(word[0] for word in label.split())
+                            for key, label in re.findall(
+                                r"\b([A-Z]{3})\s*,\s*([A-Z]\w+\s+[A-Z]\w+\s+[A-Z]\w+)", body
+                            )
+                        ),
+                    )
+                )
             if meta.get("chunk_type") == "table" and meta.get("page") is not None:
                 self.tables[(meta["source"], meta["page"])].append((doc, _terms(doc.page_content)))
             elif doc.page_content.lstrip().startswith("#") and len(doc.page_content) <= 900:
@@ -73,10 +88,46 @@ class CompanionIndex:
             return candidates[0], "overview_phrase"
         return None
 
+    def _phrase(self, question: str, docs: list[Document]) -> tuple[Document, str] | None:
+        """Recover missing sources for compound terms without promoting acronym-only hits."""
+        match = re.fullmatch(
+            r"(?:what (?:is|are)|define)\s+(?:the )?(role of )?([a-z -]+?)"
+            r"(?:\s+in\s+[a-z-]+)?(?:\s+\([a-z]+\))?[?.]?",
+            question.strip(),
+            re.I,
+        )
+        if not match:
+            return None
+        term = match[2].strip().lower()
+        if not 2 <= len(term.split()) <= 5:
+            return None
+        phrase = re.compile(r"\b" + re.escape(term.removesuffix("s")) + r"s?(?![a-z])")
+        sources = {doc.metadata.get("source") for doc in docs}
+        short = re.search(r"\(([A-Z]{2,8})\)", question)
+        choices = []
+        for doc, text, glossary in self.passages:
+            hits = len(phrase.findall(text[:900]))
+            if not hits or any(doc_key(doc) == doc_key(d) for d in docs):
+                continue
+            # Prefer explicit glossary entries or repeated explanations. For a
+            # spelled-out acronym allow one additional independent source.
+            novel = doc.metadata["source"] not in sources
+            if not (glossary or hits >= 2 or (novel and "(" in question)):
+                continue
+            if not match[1] and not novel:
+                continue
+            qualified = bool(
+                short and re.search(r"\([a-z]?" + re.escape(short[1].lower()) + r"\)", text[:900])
+            )
+            choices.append(((qualified, glossary, hits, novel, -len(text)), doc))
+        if not choices:
+            return None
+        return max(choices, key=lambda pair: pair[0])[1], "compound_term"
+
     def include(self, question: str, docs: list[Document], k: int) -> list[Document]:
         if k < 2 or not docs:
             return docs
-        choice = self._select(question, docs)
+        choice = self._select(question, docs) or self._phrase(question, docs)
         if not choice:
             return docs
         target, reason = choice

@@ -62,6 +62,33 @@ def parse_matrix(text: str) -> Matrix | None:
 def exact_answer(question: str, texts: list[str]) -> str | None:
     """Use only direct year-tenor lookups with an unambiguous, complete matrix."""
     q = question.lower()
+    if "bucket" in q and "boundar" in q and "liquidity horizon" in q:
+        interval = re.search(
+            r"\d+(?:\.\d+)?≤t<\d+(?:\.\d+)?", re.sub(r"\s+", "", q.replace("<=", "≤"))
+        )
+        if interval:
+            variants = set()
+            for text in texts:
+                for line in text.splitlines():
+                    cells = tuple(s.strip() for s in line.split("|") if s.strip())
+                    if len(cells) < 2 or cells[0] != interval[0]:
+                        continue
+                    if (
+                        all(re.fullmatch(r"\d+(?:\.\d+)?≤t<(?:\d+(?:\.\d+)?|∞)", c) for c in cells)
+                        and cells[-1].endswith("∞")
+                        and all(
+                            a.split("<")[1] == b.split("≤")[0] for a, b in zip(cells, cells[1:])
+                        )
+                    ):
+                        variants.add(cells)
+            if len(variants) > 1:
+                return (
+                    "1) TLDR\n- The opening interval matches multiple liquidity horizon rows. Please specify the applicable row.\n"
+                    + "\n".join(
+                        f"- {len(cells)} buckets: {', '.join(cells)}."
+                        for cells in sorted(variants, key=len, reverse=True)
+                    )
+                )
     girr = "delta" in q and "girr" in q
     cva = all(term in q for term in ("cva", "interest rate risk factors", "specified currencies"))
     if girr == cva or not re.search(r"\bcorrelations?\b", q):

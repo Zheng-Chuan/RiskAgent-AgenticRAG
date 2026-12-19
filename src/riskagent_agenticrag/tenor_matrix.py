@@ -59,9 +59,20 @@ def parse_matrix(text: str) -> Matrix | None:
     return None
 
 
-def exact_answer(question: str, texts: list[str]) -> str | None:
-    """Use only direct year-tenor lookups with an unambiguous, complete matrix."""
-    q = question.lower()
+def _direct_weight(q: str, texts: list[str]) -> str | None:
+    if "reference credit spread vega" in q and "risk weight" in q and "delta" not in q:
+        weights = _vega_weights(texts)
+        if (
+            len(weights) == 1
+            and re.match(r"(?:what|which|state|give)\b", q.strip())
+            and not re.search(r"\b(?:and|compare|why|how|shock|sensitivity|or|except)\b", q)
+        ):
+            value = weights.pop()
+            return f"1) TLDR\n- The reference credit spread vega risk weight for a given bucket is {value}%."
+    return None
+
+
+def _bucket_variants(q: str, texts: list[str]) -> str | None:
     if "bucket" in q and "boundar" in q and "liquidity horizon" in q:
         interval = re.search(
             r"\d+(?:\.\d+)?≤t<\d+(?:\.\d+)?", re.sub(r"\s+", "", q.replace("<=", "≤"))
@@ -71,24 +82,34 @@ def exact_answer(question: str, texts: list[str]) -> str | None:
             for text in texts:
                 for line in text.splitlines():
                     cells = tuple(s.strip() for s in line.split("|") if s.strip())
-                    if len(cells) < 2 or cells[0] != interval[0]:
+                    if not cells[1:] or cells[0] != interval[0]:
                         continue
                     if (
                         all(re.fullmatch(r"\d+(?:\.\d+)?≤t<(?:\d+(?:\.\d+)?|∞)", c) for c in cells)
                         and cells[-1].endswith("∞")
                         and all(
-                            a.split("<")[1] == b.split("≤")[0] for a, b in zip(cells, cells[1:])
+                            a.split("<")[1] == b.split("≤")[0]
+                            for a, b in zip(cells, cells[1:], strict=False)
                         )
                     ):
                         variants.add(cells)
             if len(variants) > 1:
                 return (
-                    "1) TLDR\n- The opening interval matches multiple liquidity horizon rows. Please specify the applicable row.\n"
+                    "1) TLDR\n- The opening interval matches multiple bucket rows. Please specify the applicable row.\n"
                     + "\n".join(
                         f"- {len(cells)} buckets: {', '.join(cells)}."
                         for cells in sorted(variants, key=len, reverse=True)
                     )
                 )
+    return None
+
+
+def exact_answer(question: str, texts: list[str]) -> str | None:
+    """Use only direct year-tenor lookups with an unambiguous, complete matrix."""
+    q = question.lower()
+    direct = _direct_weight(q, texts) or _bucket_variants(q, texts)
+    if direct:
+        return direct
     girr = "delta" in q and "girr" in q
     cva = all(term in q for term in ("cva", "interest rate risk factors", "specified currencies"))
     if girr == cva or not re.search(r"\bcorrelations?\b", q):
@@ -191,18 +212,39 @@ def scoped_matrix(text: str, claim: str) -> Matrix | None:
     return matrix
 
 
+def _vega_weights(texts: list[str]) -> set[Decimal]:
+    """Read explicit assignments, excluding sensitivity shifts and intermediate coefficients."""
+    rule = re.compile(
+        r"\brisk weights? for reference credit spread volatilities(?: RW\s*k)? "
+        r"(?:are|is) set to (\d+(?:\.\d+)?)%"
+        r"|\breference credit spread vega risk factors? (?:have|has) risk weight (\d+(?:\.\d+)?)%",
+        re.I,
+    )
+    sections = []
+    for text in texts:
+        for part in re.split(r"(?m)^\s*\d+\.\d+\s+", text):
+            if not re.search(r"reference credit spread vega", part, re.I):
+                continue
+            left = " ".join(part.split())
+            sections.append(left)
+            if not text.rstrip().endswith(part.rstrip()):
+                continue
+            for continuation in texts:
+                right = " ".join(re.split(r"(?m)^\s*\d+\.\d+\s+", continuation)[0].split())
+                if not right or right == left:
+                    continue
+                for size in range(min(len(left), len(right)), 29, -1):
+                    if left.endswith(right[:size]):
+                        sections.append(left + right[size:])
+                        break
+    return {Decimal(a or b) for text in sections for a, b in rule.findall(text)}
+
+
 def _vega_supported(statement: str, texts: list[str]) -> bool:
-    # A delta weight table often ends just before the vega section starts.
-    # Never join percentages from that earlier table to the later heading.
     if not re.search(r"reference credit spread vega", statement, re.I):
         return True
     values = _PERCENT.findall(statement)
     if not values:
         return True
-    for text in texts:
-        for section in re.split(r"(?m)^\s*\d+\.\d+\s+", text):
-            if re.search(r"reference credit spread vega", section, re.I):
-                weights = {Decimal(v[:-1]) for v in _PERCENT.findall(section)}
-                if weights and all(Decimal(v[:-1]) in weights for v in values):
-                    return True
-    return False
+    weights = _vega_weights(texts)
+    return len(weights) == 1 and all(Decimal(v[:-1]) in weights for v in values)

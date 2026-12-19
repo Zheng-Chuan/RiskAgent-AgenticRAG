@@ -44,3 +44,21 @@ def test_compound_term_from_independent_source():
     result = index.include("What is initial margin (IM)?", docs, 2)
     assert result[0] is docs[0] and result[1].metadata["chunk_id"] == "d"
     assert index.include("What is variation margin (VM)?", docs, 2) == docs
+
+
+def test_weight_companion_stays_with_parent():
+    meta = {"source": "paper", "page": 2, "parent_id": "p"}
+    anchor = Document(
+        page_content="Reference credit spread vega risk for the current credit exposure bucket",
+        metadata=dict(meta, chunk_id="a", chunk_index=4),
+    )
+    rule = Document(
+        page_content="for the current credit exposure bucket Risk weights for reference credit spread volatilities are set to 60%.",
+        metadata=dict(meta, chunk_id="b", chunk_index=5),
+    )
+    question = "Reference credit spread vega risk weight?"
+    assert (
+        CompanionIndex([anchor, rule]).include(question, [anchor], 2)[1].metadata["chunk_id"] == "b"
+    )
+    rule.metadata["parent_id"] = "other"
+    assert CompanionIndex([anchor, rule]).include(question, [anchor], 2) == [anchor]

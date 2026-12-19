@@ -27,9 +27,12 @@ logger = logging.getLogger(__name__)
 
 _ANSWER_TEMPLATE_INSTRUCTIONS = (
     "Use the following markdown structure:\n"
-    "1) TLDR (1-4 bullets, each grounded in context)\n"
-    "2) Key Facts (only facts explicitly stated in context)\n"
-    "3) Why it matters (only if context discusses relevance)\n"
+    "1) TLDR (one direct factual bullet per requested part, normally one or two bullets).\n"
+    "Each bullet must be supported by one contiguous source passage. Reuse the original subject, "
+    "predicate and qualifiers as closely as possible. Do not combine fragments into a new inference.\n"
+    "Stop after answering the question. Omit peripheral facts, examples, historical background and "
+    "unrequested implications. Only explain reasons or consequences if explicitly requested.\n"
+    "For table lookups retain the source row, units and applicable column. Never mix adjacent tables.\n"
     "The first TLDR bullet MUST directly answer the question using the question's key term(s) when the context supports them.\n"
     "Prefer the same subject words as the question over generic paraphrases when both are supported by context.\n"
     "Do NOT include sections for which the context provides no information.\n"
@@ -579,6 +582,26 @@ def _sanitize_answer_for_grounding(answer: str) -> str:
     return "\n\n".join(cleaned_blocks).strip()
 
 
+def _glossary_definition(question: str, texts: list[str]) -> str | None:
+    """Return a unique complete glossary sentence whose initials match the query."""
+    match = re.fullmatch(r"(?i:what is|define) ([A-Z]{3})[?.]?", question.strip())
+    if not match:
+        return None
+    key = match[1]
+    label = " ".join(letter + "[a-z]+" for letter in key)
+    pattern = rf"\b{key}\s*,\s*({label})[:,] ([^.!?<>\[\]]{{20,480}}\.)"
+    entries = {
+        (name, detail)
+        for text in texts
+        for name, detail in re.findall(pattern, " ".join(text.split()))
+        if not re.search(r"\d|\b[A-Z]{3} ,", detail)
+    }
+    if len(entries) != 1:
+        return None
+    name, detail = entries.pop()
+    return f"1) TLDR\n- {key} ({name}): {detail}"
+
+
 def _near_acronym(question: str, texts: list[str]) -> str | None:
     """Quote a unique explicit definition without silently correcting an acronym."""
     match = re.fullmatch(r"(?i:what is|define) ([A-Z][a-z]{1,4}[A-Z]{2,4})[?.]?", question.strip())
@@ -612,7 +635,11 @@ def generate_answer(
     """统一入口: question + docs -> answer 字符串."""
     windows = evidence_windows(docs)
     texts = [text for _, _, text in windows]
-    direct = exact_answer(question, texts) or _near_acronym(question, texts)
+    direct = (
+        exact_answer(question, texts)
+        or _glossary_definition(question, texts)
+        or _near_acronym(question, texts)
+    )
     if direct:
         _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
         return direct

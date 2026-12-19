@@ -94,3 +94,52 @@ def test_repeated_letter_variant_is_not_an_alias():
     assert answer and "Missing evidence" in answer and text in answer
     assert not _near_acronym(question, [text, "AnVA"])
     assert not _near_acronym(question, [text, text.replace("annual", "seasonal")])
+
+
+def test_explicit_assignment_beats_sensitivity_and_coefficient():
+    heading = "Reference credit spread vega risk factors for a given bucket"
+    rule = "Shock by 2%. Risk weights for reference credit spread volatilities RW k are set to 85%. RW sigma is set at 42%."
+    overlap = "the proportional shock to the reference names"
+    heading += " " + overlap
+    rule = overlap + " " + rule
+    q = "Which risk weight applies to reference credit spread vega risk?"
+    claim = "Reference credit spread vega risk weight is "
+    assert not exact_answer(q, [rule])
+    assert not exact_answer(q, [heading, rule.replace("shock", "change")])
+    assert "85%" in exact_answer(q, [heading, rule])
+    assert cells_supported(claim + "85%", [heading, rule])
+    assert not cells_supported(claim + "2%", [heading + " " + rule])
+    assert not cells_supported(claim + "42%", [heading + " " + rule])
+    assert not exact_answer(q, [heading, rule, rule.replace("85%", "75%")])
+
+
+def test_unique_glossary_expansion_only():
+    from riskagent_agenticrag.llm.generate import _glossary_definition
+
+    entry = "ABC , Adjustable Balance Charge: the charge for a variable balance."
+    assert "variable balance" in _glossary_definition("Define ABC", [entry])
+    assert not _glossary_definition("Define ABC", [entry, entry.replace("variable", "fixed")])
+    assert not _glossary_definition("Define ABC", [entry.replace("Balance", "Interest")])
+
+
+def test_weight_citations_require_same_source():
+    from riskagent_agenticrag.rag.agentic_primitives import attach_citations_to_each_paragraph
+    from riskagent_agenticrag.validators.gates import evidence_gate
+
+    overlap = "for the current credit exposure bucket"
+    texts = [
+        "Reference credit spread vega risk factors " + overlap,
+        overlap + " Risk weights for reference credit spread volatilities are set to 60%.",
+        "Reference credit spread delta risk weights 12%.",
+    ]
+    evidence = [
+        {"text": text, "start_index": i, "snippet": text, "source": "paper", "evidence_id": str(i), "chunk_id": str(i)}
+        for i, text in enumerate(texts)
+    ]
+    statement = "Reference credit spread vega risk weight is 60%."
+    answer = attach_citations_to_each_paragraph(statement, evidence)
+    assert "chunk_id=0" in answer and "chunk_id=1" in answer and "chunk_id=2" not in answer
+    claims = [{"statement": statement, "claim_id": "x", "evidence_ids": ["0", "1"]}]
+    assert evidence_gate(claims, evidence) is None
+    evidence[1]["source"] = "other"
+    assert evidence_gate(claims, evidence)["category"] == "evidence_numeric_mismatch"

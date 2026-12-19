@@ -218,6 +218,35 @@ _STRUCTURAL_HEADER_RE = re.compile(
 )
 
 
+def _precise_citations(paragraph: str, candidates: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Use the smallest explicit source span for direct glossary and weight answers."""
+    from riskagent_agenticrag.tenor_matrix import _vega_weights
+
+    def body(citation: dict[str, str]) -> str:
+        return citation.get("text") or citation.get("snippet") or ""
+
+    entry = re.fullmatch(r"1\) TLDR\s*- ([A-Z]{3}) \(([^)]+)\): (.+)", paragraph)
+    if entry:
+        key, name, detail = entry.groups()
+        for c in candidates:
+            normalized = " ".join(body(c).split())
+            if re.search(rf"\b{key}\s*,\s*{re.escape(name)}[:,] {re.escape(detail)}", normalized):
+                return [c]
+    if "reference credit spread vega" in paragraph.lower() and "weight" in paragraph.lower():
+        if len(_vega_weights([body(c) for c in candidates])) != 1:
+            return []
+        for a in candidates:
+            if _vega_weights([body(a)]):
+                return [a]
+        for a in candidates:
+            for b in candidates:
+                if a is b or not a.get("source") or a["source"] != b.get("source"):
+                    continue
+                if _vega_weights([body(a), body(b)]):
+                    return [a, b]
+    return []
+
+
 def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, str]]) -> str:
     # 按段落匹配最相关的 citations, 而非全局附加
     if not answer.strip():
@@ -269,7 +298,10 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
         scored.sort(key=rank, reverse=True)
         from riskagent_agenticrag.tenor_matrix import scoped_matrix
 
-        if "correlation between" in p.lower():
+        precise = _precise_citations(p, [c for _, c in scored])
+        if precise:
+            top = precise
+        elif "correlation between" in p.lower():
             matrices = [c for _, c in scored if scoped_matrix(c.get("text") or "", p)]
             top = matrices or [c for _, c in scored[:3]]
         else:

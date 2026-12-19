@@ -99,7 +99,7 @@ class CompanionIndex:
         if not match:
             return None
         term = match[2].strip().lower()
-        if not 2 <= len(term.split()) <= 5:
+        if len(term.split()) not in range(2, 6):
             return None
         phrase = re.compile(r"\b" + re.escape(term.removesuffix("s")) + r"s?(?![a-z])")
         sources = {doc.metadata.get("source") for doc in docs}
@@ -112,7 +112,7 @@ class CompanionIndex:
             # Prefer explicit glossary entries or repeated explanations. For a
             # spelled-out acronym allow one additional independent source.
             novel = doc.metadata["source"] not in sources
-            if not (glossary or hits >= 2 or (novel and "(" in question)):
+            if not (glossary or hits > 1 or (novel and "(" in question)):
                 continue
             if not match[1] and not novel:
                 continue
@@ -124,10 +124,36 @@ class CompanionIndex:
             return None
         return max(choices, key=lambda pair: pair[0])[1], "compound_term"
 
+    def _weight_rule(self, question: str, docs: list[Document]) -> tuple[Document, str] | None:
+        from riskagent_agenticrag.tenor_matrix import _vega_weights
+
+        q = question.lower()
+        if "reference credit spread vega" not in q or "weight" not in q or "delta" in q:
+            return None
+        for anchor in docs:
+            meta = anchor.metadata
+            if "reference credit spread vega" not in " ".join(anchor.page_content.lower().split()):
+                continue
+            if not meta.get("parent_id") or not isinstance(meta.get("chunk_index"), int):
+                continue
+            for doc, _, _ in self.passages:
+                other = doc.metadata
+                if (
+                    all(meta.get(k) == other.get(k) for k in ("source", "page", "parent_id"))
+                    and other.get("chunk_index") == meta["chunk_index"] + 1
+                    and _vega_weights([anchor.page_content, doc.page_content])
+                ):
+                    return doc, "adjacent_weight_rule"
+        return None
+
     def include(self, question: str, docs: list[Document], k: int) -> list[Document]:
         if k < 2 or not docs:
             return docs
-        choice = self._select(question, docs) or self._phrase(question, docs)
+        choice = (
+            self._weight_rule(question, docs)
+            or self._select(question, docs)
+            or self._phrase(question, docs)
+        )
         if not choice:
             return docs
         target, reason = choice

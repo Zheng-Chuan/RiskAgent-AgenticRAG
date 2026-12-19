@@ -251,6 +251,12 @@ def evidence_gate(
                         "best_coverage_ratio": round(best_ratio, 4),
                     },
                 }
+            if "%" in statement and re.search(r"reference credit spread vega", statement, re.I):
+                # A cross-fragment weight requires one source, even when two
+                # unrelated documents reproduce the same paragraph prefix.
+                sources = {evidence_by_id[str(eid)].get("source") for eid in claim_evidence_ids}
+                if len(linked_texts) > 1 and (len(sources) != 1 or not all(sources)):
+                    numeric_supported = False
             if not numeric_supported or not cells_supported(statement, linked_texts):
                 return {
                     "category": "evidence_numeric_mismatch",

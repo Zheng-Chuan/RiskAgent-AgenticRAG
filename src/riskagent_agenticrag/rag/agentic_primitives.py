@@ -267,10 +267,10 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
             return len(numbers.intersection(_extract_numbers(text))), overlap
 
         scored.sort(key=rank, reverse=True)
-        from riskagent_agenticrag.tenor_matrix import parse_matrix
+        from riskagent_agenticrag.tenor_matrix import scoped_matrix
 
-        if "delta girr correlation between" in p.lower():
-            matrices = [c for _, c in scored if parse_matrix(c.get("text") or "")]
+        if "correlation between" in p.lower():
+            matrices = [c for _, c in scored if scoped_matrix(c.get("text") or "", p)]
             top = matrices or [c for _, c in scored[:3]]
         else:
             top = [c for _, c in scored[:3]]

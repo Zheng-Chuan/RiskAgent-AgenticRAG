@@ -60,9 +60,13 @@ def parse_matrix(text: str) -> Matrix | None:
 
 
 def exact_answer(question: str, texts: list[str]) -> str | None:
-    """Use only direct delta GIRR lookups with an unambiguous, complete matrix."""
+    """Use only direct year-tenor lookups with an unambiguous, complete matrix."""
     q = question.lower()
-    if not all(re.search(rf"\b{term}\b", q) for term in ("delta", "girr", "correlations?")):
+    girr = "delta" in q and "girr" in q
+    cva = all(term in q for term in ("cva", "interest rate risk factors", "specified currencies"))
+    if girr == cva or not re.search(r"\bcorrelations?\b", q):
+        return None
+    if re.search(r"\b(?:not specified|unspecified|non[- ]specified|inflation|vega)\b", q):
         return None
     if re.search(
         r"\b(why|how|compare|explain|difference|different curves|other buckets|across)\b", q
@@ -71,9 +75,7 @@ def exact_answer(question: str, texts: list[str]) -> str | None:
     years = _YEAR.findall(q)
     if not years or len(years) % 2 or q.count("between") != len(years) // 2:
         return None
-    matrices = {
-        m for text in texts if (m := parse_matrix(text)) and "delta girr" in m.caption.lower()
-    }
+    matrices = {m for text in texts if (m := scoped_matrix(text, question))}
     if len(matrices) != 1:
         return None
     matrix = matrices.pop()
@@ -82,12 +84,15 @@ def exact_answer(question: str, texts: list[str]) -> str | None:
         value = matrix.lookup(a, b)
         if value is None:
             return None
-        lines.append(f"- Delta GIRR correlation between {a}-year and {b}-year tenors: {value}.")
+        label = "Delta GIRR" if girr else "CVA interest rate risk factors (specified currencies)"
+        lines.append(f"- {label} correlation between {a}-year and {b}-year tenors: {value}.")
     return "1) TLDR\n" + "\n".join(lines)
 
 
 def cells_supported(statement: str, texts: list[str]) -> bool:
-    matrices = [m for text in texts if (m := parse_matrix(text))]
+    if not _vega_supported(statement, texts):
+        return False
+    matrices = [m for text in texts if (m := scoped_matrix(text, statement))]
     if not matrices:
         return True
     for line in statement.splitlines():
@@ -102,3 +107,75 @@ def cells_supported(statement: str, texts: list[str]) -> bool:
             if None in expected or {Decimal(x[:-1]) for x in expected if x} != {Decimal(v[:-1])}:
                 return False
     return True
+
+
+def upper_triangle(text: str) -> Matrix | None:
+    """Recover a labelled upper triangle from PDF text, excluding any trailing inflation axis."""
+    if "correlation" not in text.lower():
+        return None
+    lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    for i, line in enumerate(lines):
+        axis = tuple(_YEAR.findall(line))
+        n = len(axis)
+        suffix = _YEAR.sub("", line).strip().lower()
+        if n < 2 or len(set(axis)) != n or suffix not in {"", "inflation"}:
+            continue
+        caption = " ".join(lines[max(0, i - 3) : i])
+        if "correlation" not in caption.lower():
+            continue
+        labels = list(axis) + ([suffix] if suffix else [])
+        size = len(labels)
+        if len(lines) < i + 1 + size:
+            return None
+        rows = [[""] * n for _ in axis]
+        for j, label in enumerate(labels):
+            row = lines[i + j + 1]
+            heading = _YEAR.match(row) if j < n else re.match("inflation", row, re.I)
+            if not heading or (j < n and heading.group(1) != label):
+                return None
+            remainder = row[heading.end() :]
+            values = _PERCENT.findall(remainder)
+            if (
+                len(values) != size - j
+                or _PERCENT.sub("", remainder).strip()
+                or Decimal(values[0][:-1]) != 100
+                or any(abs(Decimal(v[:-1])) > 100 for v in values)
+            ):
+                return None
+            for k in range(j, n):
+                rows[j][k] = rows[k][j] = values[k - j]
+        return Matrix(caption, axis, tuple(tuple(row) for row in rows))
+    return None
+
+
+def scoped_matrix(text: str, claim: str) -> Matrix | None:
+    matrix = parse_matrix(text) or upper_triangle(text)
+    if not matrix:
+        return None
+    scope = claim.lower()
+    title = matrix.caption.lower()
+    if "girr" in scope and "delta girr" not in title:
+        return None
+    if "specified currencies" in scope and not (
+        "interest rate risk factors (specified currencies)" in title
+        and "credit valuation adjustment" in title
+    ):
+        return None
+    return matrix
+
+
+def _vega_supported(statement: str, texts: list[str]) -> bool:
+    # A delta weight table often ends just before the vega section starts.
+    # Never join percentages from that earlier table to the later heading.
+    if not re.search(r"reference credit spread vega", statement, re.I):
+        return True
+    values = _PERCENT.findall(statement)
+    if not values:
+        return True
+    for text in texts:
+        for section in re.split(r"(?m)^\s*\d+\.\d+\s+", text):
+            if re.search(r"reference credit spread vega", section, re.I):
+                weights = {Decimal(v[:-1]) for v in _PERCENT.findall(section)}
+                if weights and all(Decimal(v[:-1]) in weights for v in values):
+                    return True
+    return False

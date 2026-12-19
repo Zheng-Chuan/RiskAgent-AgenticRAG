@@ -19,7 +19,7 @@ from riskagent_agenticrag.config.settings import get_settings, settings
 from riskagent_agenticrag.llm.governance import LLMGovernanceError, get_llm_cost_governor
 from riskagent_agenticrag.llm.llm_cache import CachedResponse, LLMCache, get_llm_cache
 from riskagent_agenticrag.llm.token_tracker import get_token_tracker
-from riskagent_agenticrag.tenor_matrix import exact_answer, parse_matrix
+from riskagent_agenticrag.tenor_matrix import exact_answer, parse_matrix, upper_triangle
 
 logger = logging.getLogger(__name__)
 
@@ -505,6 +505,12 @@ def evidence_windows(docs: Iterable[Document], limit: int = 4000, max_chars_per_
         expanded = str(meta.get("expanded_text") or "").strip() if isinstance(meta, dict) else ""
         raw_text = expanded or (d.page_content or "").strip()
         text = sanitize_untrusted_text(raw_text)
+        # Parent expansion can replace a labelled PDF row with an unlabelled table.
+        # Preserve an independently validated child matrix and its original anchor.
+        if expanded:
+            child = sanitize_untrusted_text((d.page_content or "").strip())
+            if parse_matrix(child) or upper_triangle(child):
+                text = child
         if not text:
             continue
         source = str(meta.get("source") or "").strip() if isinstance(meta, dict) else ""

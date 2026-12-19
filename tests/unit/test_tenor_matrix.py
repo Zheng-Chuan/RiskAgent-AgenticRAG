@@ -44,3 +44,33 @@ def test_same_evidence_for_generation_gate_citations_and_judge():
     assert [s[:300] for s in window] == [c["snippet"] for c in extract_citations(docs)]
     assert all(text in _format_context(docs) for text in window)
     assert len(_format_context(docs)) <= 4000
+
+
+def test_triangle_preserves_row_offset_and_ignores_next_section():
+    from riskagent_agenticrag.tenor_matrix import upper_triangle
+
+    text = """Credit Valuation Adjustment
+Correlations for interest rate risk factors (specified currencies)
+Table 7
+1 year 3 years 6 years Inflation
+1 year 100% 88% 61% 40%
+3 years 100% 77% 40%
+6 years 100% 40%
+Inflation 100%
+7.8 Another section"""
+    question = "CVA correlation between 6-year and 1-year interest rate risk factors for specified currencies?"
+    doc = Document(page_content=text, metadata={"expanded_text": "| 100% | 77% |"})
+    assert _sample_contexts([doc]) == [text]
+    answer = generate_answer(question, [doc])
+    assert answer and "61%" in answer and cells_supported(answer, [text])
+    assert not cells_supported(answer.replace("61%", "77%"), [text])
+    assert not upper_triangle(text.replace("88%", ""))
+    assert not upper_triangle(text.replace("3 years 100%", "6 years 100%"))
+    assert not exact_answer(question.replace("specified", "non-specified"), [text])
+
+
+def test_vega_must_not_use_preceding_weight_table():
+    text = "Bucket 9 risk weight 13%\n50.44 Reference credit spread vega risk factors"
+    claim = "Reference credit spread vega risk weight is 13%."
+    assert not cells_supported(claim, [text])
+    assert cells_supported(claim, [text + " have risk weight 13%."])

@@ -68,7 +68,15 @@ def _direct_weight(q: str, texts: list[str]) -> str | None:
             and not re.search(r"\b(?:and|compare|why|how|shock|sensitivity|or|except)\b", q)
         ):
             value = weights.pop()
-            return f"1) TLDR\n- The reference credit spread vega risk weight for a given bucket is {value}%."
+            headings = {
+                m.group(1)
+                for text in texts
+                for m in re.finditer(
+                    r"(?im)^\s*(\d+\.\d+)\s+reference credit spread vega risk factors? for a given bucket", text
+                )
+            }
+            section = f" under section {next(iter(headings))}" if len(headings) == 1 else ""
+            return f"1) TLDR\n- The reference credit spread vega risk weight for a given bucket{section} is {value}%."
     return None
 
 
@@ -94,10 +102,23 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                     ):
                         variants.add(cells)
             if len(variants) > 1:
+                labels = {}
+                for text in texts:
+                    for row in text.splitlines():
+                        match = re.fullmatch(r"\s*\(([A-Z])\)\s+(.+)", row)
+                        if match:
+                            cells = tuple(match[2].split())
+                            if cells in variants:
+                                labels.setdefault(cells, set()).add(match[1])
+
+                def label(cells):
+                    names = labels.get(cells, set())
+                    return f"Row ({next(iter(names))}) has " if len(names) == 1 else ""
+
                 return (
                     "1) TLDR\n- The opening interval matches multiple bucket rows. Please specify the applicable row.\n"
                     + "\n".join(
-                        f"- {len(cells)} buckets: {', '.join(cells)}."
+                        f"- {label(cells)}{len(cells)} buckets: {', '.join(cells)}."
                         for cells in sorted(variants, key=len, reverse=True)
                     )
                 )

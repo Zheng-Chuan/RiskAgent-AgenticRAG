@@ -602,6 +602,25 @@ def _glossary_definition(question: str, texts: list[str]) -> str | None:
     return f"1) TLDR\n- {key} ({name}): {detail}"
 
 
+def _versioned_term(question: str, texts: list[str]) -> str | None:
+    """Quote a complete sentence naming the requested version, never a related revision."""
+    match = re.fullmatch(r"(?i:what is|define) ([A-Z]{2,7} (?:[IVX]+|[0-9]+))[?.]?", question.strip())
+    if not match:
+        return None
+    marker = f"({match[1]})"
+    terms = {
+        sentence
+        for text in texts
+        for sentence in re.split(r"(?<=[.!?])\s+", " ".join(text.split()))
+        if marker in sentence and sentence.endswith(".") and 30 <= len(sentence) <= 270
+        and re.search(r"(?:[A-Z][a-z]+ ){2,}" + re.escape(marker), sentence)
+        and not re.search(r"[<>\[\]]", sentence)
+    }
+    if len(terms) != 1:
+        return None
+    return f"1) TLDR\n- {terms.pop()}"
+
+
 def _near_acronym(question: str, texts: list[str]) -> str | None:
     """Quote a unique explicit definition without silently correcting an acronym."""
     match = re.fullmatch(r"(?i:what is|define) ([A-Z][a-z]{1,4}[A-Z]{2,4})[?.]?", question.strip())
@@ -638,6 +657,7 @@ def generate_answer(
     direct = (
         exact_answer(question, texts)
         or _glossary_definition(question, texts)
+        or _versioned_term(question, texts)
         or _near_acronym(question, texts)
     )
     if direct:
@@ -666,7 +686,18 @@ def generate_answer(
             "Use sourced descriptions of what a concept does or measures. A mention in a formula alone is insufficient. "
             "For a comparison define BOTH sides from the contexts before describing a supported distinction. "
             "Keep the requested scope, dates and units. Do not substitute similarly named terms. "
-            "Avoid inline source numbers because the system attaches citations."
+            "Avoid inline source numbers because the system attaches citations. "
+            "For a single term give its shortest complete sourced definition and only the role in the "
+            "requested scope. Use one short sentence per fact, preserving original qualifiers. "
+            "If the source explains an institution through its functions, report those functions. "
+            "For eligibility questions give the documented test and consequences. "
+            "For abbreviations quote the expansion matching that exact version. "
+            "Exclude unrelated history, dates, adjacent regulations and extra procedural details."
+        )
+    if re.search(r"\bstatus(?:es)?\b", question, re.I):
+        system_prompt += (
+            "\nFor a status lookup, return only the requested entity, date, column names and literal "
+            "cell values. Include a legend explanation only when requested and supported by the source."
         )
     prev_sys = getattr(_system_prompt_local, "value", None)
     _system_prompt_local.value = system_prompt

@@ -22,7 +22,13 @@ def plan(question: str) -> list[str]:
     if comparison:
         a, b = comparison.groups()
         # Shared noun in e.g. 'short and long positions'.
-        if " and " in q.lower() and " " not in a and a.islower() and len(b.split()) == 2 and b.islower():
+        if (
+            " and " in q.lower()
+            and " " not in a
+            and a.islower()
+            and len(b.split()) == 2
+            and b.islower()
+        ):
             a += " " + b.split()[-1]
         return [a, b]
     definition = re.fullmatch(
@@ -72,7 +78,7 @@ def _definition(text: str, names: set[str]) -> bool:
         re.search(
             r"(?<!\w)"
             + re.escape(name)
-            + r"(?: \([^)]{1,50}\))?\s*(?:[:–—]| (?:is|are|refers to|means|measures|describes|compares) )[^.\n]{20,}",
+            + r"(?: \([^)]{1,50}\))?\s*(?:[:–—]| (?:is|are|refers to|means|measures|describes|compares|formulates|develops|establishes|provides|represents|sets|requires|protects|consists of) )[^.\n]{20,}",
             body,
         )
         for name in names
@@ -84,9 +90,31 @@ def _catalog_match(doc: Document, names: set[str]) -> bool:
     m = doc.metadata
     titles = {_normalize(t) for t in [m.get("title", ""), *m.get("aliases", [])] if t}
     titles.update(re.sub(r"\s*\([\w.-]+\)$", "", t) for t in tuple(titles))
-    return (bool(names & titles) or _definition(doc.page_content[:900], names)) and len(
-        doc.page_content.split()
-    ) >= 5
+    text = doc.page_content[:900]
+    # A term label is a locator. Only use a window containing the concept itself.
+    visible = any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", _normalize(text)) for n in names)
+    return len(text.split()) >= 5 and (bool(names & titles) and visible or _definition(text, names))
+
+
+def _role(doc: Document, names: set[str]) -> int:
+    """Rank explanatory content ahead of headings, citations and abbreviation lists."""
+    text = _normalize(doc.page_content[:900])
+    if re.search(r"\bisbn\b|\bbibliography\b|https?://", text):
+        return 0
+    if _definition(text, names):
+        return 4
+    for name in names:
+        if len(name) < 5:
+            continue
+        if re.search(
+            r"(?<!\w)" + re.escape(name) + r" (?:t\s*est|framework|requirement|approach)\b.{0,60}?"
+            r"\b(?:requires?|must|determines?|deemed|based on|defined)\b",
+            text,
+        ):
+            return 3
+        if re.search(r"(?<!\w)" + re.escape(name) + r" \(i\.?e\.?\s", text):
+            return 2
+    return 0
 
 
 class EvidencePlanner:
@@ -124,14 +152,14 @@ class EvidencePlanner:
             # Recover evidence buried by parent expansion or by truncation.
             for i, doc in enumerate(docs):
                 body = doc.page_content
-                if not _definition(body, names):
+                if not (_definition(body, names) or _role(doc, names) >= 2):
                     continue
                 offsets = [body.lower().find(n) for n in names if n in body.lower()]
                 if not offsets:
                     continue
                 start = max(0, min(offsets) - 240)
                 excerpt = body[start : start + 900]
-                if not _definition(excerpt, names):
+                if not (_definition(excerpt, names) or _role(doc, names) >= 2):
                     continue
                 docs = list(docs)
                 docs[i] = Document(
@@ -151,9 +179,9 @@ class EvidencePlanner:
             matches = [d for d in catalog if _catalog_match(d, names)]
             matches.sort(
                 key=lambda d: (
+                    not _definition(d.page_content[:900], names),
                     not any(_normalize(d.page_content).startswith(name + " ") for name in names),
                     "definition" not in d.metadata.get("kinds", []),
-                    not _definition(d.page_content[:900], names),
                     d.metadata.get("start_line", 0),
                 )
             )
@@ -180,29 +208,21 @@ class EvidencePlanner:
                 else:
                     matches = []
             local = [
-                d
+                (score, d)
                 for d in self.passages
-                if d.metadata["chunk_id"] not in existing
-                and (
-                    _definition(d.page_content[:900], names)
-                    or any(
-                        len(name) > 8
-                        and re.search(
-                            r"(?<!\w)" + re.escape(name) + r" (?:test|t est|\(ie|framework)\b",
-                            _normalize(d.page_content[:900]),
-                        )
-                        for name in names
-                    )
-                )
+                if d.metadata["chunk_id"] not in existing and (score := _role(d, names))
             ]
             sources = {d.metadata.get("source") for d in docs}
-            local.sort(
-                key=lambda d: (
-                    not _definition(d.page_content[:900], names),
-                    d.metadata["source"] not in sources,
-                )
-            )
-            for d in matches[:1] or local:
+            local.sort(key=lambda pair: (-pair[0], pair[1].metadata["source"] not in sources))
+            local_docs = [d for _, d in local]
+            if (
+                local
+                and local[0][0] >= 3
+                and matches
+                and not _definition(matches[0].page_content[:900], names)
+            ):
+                matches = []
+            for d in matches[:1] or local_docs:
                 cid = d.metadata["chunk_id"]
                 if cid in existing:
                     continue
@@ -221,11 +241,29 @@ class EvidencePlanner:
                 trace["inserted"].append(cid)
                 break
 
-        # Keep rank 1 and prioritize the new evidence.
-        # Retain a source companion deliberately added to the tail by the first pass.
-        rest = docs[1:]
-        if rest and rest[-1].metadata.get("indexing_sources") and len(docs) + len(chosen) > k:
-            rest = rest[: max(0, k - len(chosen) - 2)] + rest[-1:]
+        # Preserve rank 1. Evict redundant references before sole mentions or
+        # unique source companions. Never let a bibliography displace evidence.
+        rest = list(docs[1:])
+        while rest and 1 + len(rest) + len(chosen) > k:
+
+            def keep(i: int) -> tuple:
+                candidate = rest[i]
+                text = _normalize(candidate.page_content)
+                mentions = sum(
+                    any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text) for n in _names(t))
+                    for t in terms
+                )
+                duplicate = any(
+                    other.metadata.get("source") == candidate.metadata.get("source")
+                    for other in [*docs[:1], *rest[:i]]
+                )
+                companion = bool(
+                    set(candidate.metadata.get("indexing_sources") or [])
+                    & {"glossary_exact", "compound_term", "overview_phrase"}
+                )
+                return (mentions, companion, not duplicate, -i)
+
+            rest.pop(min(range(len(rest)), key=keep))
         merged = (docs[:1] + chosen + rest)[:k]
         windows = evidence_windows(merged)
         trace["visible_ids"] = [d.metadata["chunk_id"] for d, _, _ in windows]

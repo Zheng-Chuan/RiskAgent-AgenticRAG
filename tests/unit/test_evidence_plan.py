@@ -82,3 +82,61 @@ def test_invalid_judge_indices_fail_closed(monkeypatch):
         index=1, sample={"answer": "One. Two.", "contexts": ["Two."]}, used_mode="llm"
     )
     assert result.errored and not result.judged
+
+
+def test_definition_by_function_beats_duplicate_abbreviation():
+    board = passage(
+        "registry", "The Banking Board develops supervisory guidance for licensed institutions."
+    )
+    board.metadata.update(document_version="v2", content_hash="hash", title="supervisory guidance")
+    docs = [
+        passage("top", "BB Banking Board"),
+        passage("list", "BB Banking Board"),
+        passage("terms", "Annual report"),
+    ]
+    docs[-1].metadata["indexing_sources"] = ["overview_phrase"]
+    result, trace = EvidencePlanner([]).complete(["Banking Board"], docs, 3, lambda: [board])
+    assert trace["inserted"] == ["registry"]
+    assert result[0] == docs[0]
+    # Only an original mention is kept over a non-matching overview.
+    assert result[2] == docs[1]
+
+
+def test_eligibility_prefers_consequence_over_heading():
+    docs = [passage("intro", "Testing requirements")]
+    heading = passage("title", "See the market eligibility test.")
+    rule = passage(
+        "rule", "Instruments not passing the market eligibility test are deemed non-tradable."
+    )
+    _, trace = EvidencePlanner([heading, rule]).complete(["market eligibility"], docs, 3, None)
+    assert trace["inserted"] == ["rule"]
+
+
+def test_only_verified_row_labels_and_metric_sections():
+    from riskagent_agenticrag.rag.companion import focus_metric
+    from riskagent_agenticrag.tenor_matrix import exact_answer
+
+    q = "What liquidity horizon bucket boundaries follow 0<=t<1?"
+    a = "|0≤t<1|1≤t<∞|"
+    b = "|0≤t<1|1≤t<3|3≤t<∞|"
+    labels = "(X) 0≤t<1 1≤t<∞\n(Y) 0≤t<1 1≤t<4 4≤t<∞"
+    answer = exact_answer(q, [a, b, labels])
+    assert "Row (X) has 2 buckets" in answer and "Row (Y)" not in answer
+    text = "bucket 3 75%\n41.5 Reference credit spread vega risk factors for a given bucket\nRisk weights for reference credit spread volatilities are set to 85%."
+    source = passage("paper", text)
+    question = "Which reference credit spread vega risk weight applies?"
+    item = focus_metric(question, [source])[0]
+    context = item.metadata["expanded_text"]
+    assert "75%" not in context and item.page_content == source.page_content
+    assert "section 41.5" in exact_answer(question, [context])
+    assert focus_metric(question + " and delta", [source]) == [source]
+
+
+def test_versioned_term_must_be_explicit_and_unambiguous():
+    from riskagent_agenticrag.llm.generate import _versioned_term
+
+    original = "The Financial Disclosure Rules (FDR II) govern annual disclosures."
+    query = "What is FDR II?"
+    assert original in _versioned_term(query, [original, original.replace("II", "III")])
+    assert _versioned_term(query, [original.replace("II", "III")]) is None
+    assert _versioned_term(query, [original, original.replace("annual", "monthly")]) is None

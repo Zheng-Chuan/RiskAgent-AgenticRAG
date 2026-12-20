@@ -14,7 +14,7 @@ from riskagent_agenticrag.rag.advanced_index import (
     load_summary_corpus,
     parent_corpus_by_id,
 )
-from riskagent_agenticrag.rag.companion import CompanionIndex
+from riskagent_agenticrag.rag.companion import CompanionIndex, focus_metric
 from riskagent_agenticrag.rag.evidence_plan import EvidencePlanner, Provider
 from riskagent_agenticrag.rag.query_intelligence import _route_name
 from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
@@ -326,7 +326,7 @@ class AdvancedIndexRetriever:
         definition = include_definition(question, docs, self._definitions, min(len(docs), k))
         if definition is not docs or not hasattr(self, "_companions"):
             return definition
-        return self._companions.include(question, docs, k)
+        return focus_metric(question, self._companions.include(question, docs, k))
 
     def debug_stats(self) -> dict[str, Any]:
         base_debug = {}

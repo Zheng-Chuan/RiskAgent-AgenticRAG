@@ -177,3 +177,18 @@ class CompanionIndex:
             return docs
         metadata = {**target.metadata, "indexing_sources": [reason]}
         return docs[: k - 1] + [Document(page_content=target.page_content, metadata=metadata)]
+
+
+def focus_metric(question: str, docs: list[Document]) -> list[Document]:
+    """Bound the visible start at the matching regulation heading, retaining the original chunks."""
+    if not re.search(r"\breference credit spread vega\b", question, re.I) or re.search(r"\bdelta\b", question, re.I):
+        return docs
+    focused = []
+    for doc in docs:
+        text=doc.page_content
+        heading=re.search(r"(?im)^\s*\d+\.\d+\s+Reference credit spread vega risk factors?\b",text)
+        if heading and "bucket" in text[:heading.start()].lower():
+            doc=Document(page_content=text,metadata={**doc.metadata,"expanded_text":text[heading.start():],
+                          "excerpt_start":heading.start(),"evidence_origin":"metric_section"})
+        focused.append(doc)
+    return focused

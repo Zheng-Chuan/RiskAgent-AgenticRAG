@@ -226,7 +226,7 @@ def _precise_citations(paragraph: str, candidates: list[dict[str, str]]) -> list
         return citation.get("text") or citation.get("snippet") or ""
 
     # A verbatim definition needs its own source, not a related acronym.
-    definition = re.fullmatch(r"1\) TLDR\s*- ([^\n]{20,300}\.)", paragraph)
+    definition = re.fullmatch(r"(?:1\) TLDR\s*)?- ([^\n]{20,300}\.)", paragraph)
     if definition:
         quote = definition[1]
         for candidate in candidates:
@@ -308,10 +308,11 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
         from riskagent_agenticrag.tenor_matrix import scoped_matrix
 
         precise = _precise_citations(p, [c for _, c in scored])
-        if re.search(r"table \d+ lists bucket", p, re.I) and "delta risk" in p.lower():
-            contrast = [c for c in citations if c.get("evidence_kind") in {"contrast_title","contrast_table"}]
-            if len(contrast)==2 and contrast[0].get("source")==contrast[1].get("source"):
-                precise=contrast
+        caption = re.fullmatch(r"- Table (\d+) is titled “([^”]+)”\.", p)
+        if caption:
+            precise = [c for c in citations if c.get("evidence_kind") == "contrast_title"
+                       and " ".join(c.get("text", "").split()).endswith(
+                           f"{caption[2]} Table {caption[1]}")]
         if re.search(r"use row \([A-Z]\)",p) and "boundaries:" in p:
             kinds={"interval_table","labelled_rows","row_conditions"}
             linked=[c for c in citations if c.get("evidence_kind") in kinds]

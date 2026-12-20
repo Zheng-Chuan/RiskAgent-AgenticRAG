@@ -124,6 +124,10 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                         conditions.setdefault(row,set()).add(clause)
                 applicable=all(len(labels.get(cells,set()))==1 and
                                len(conditions.get(next(iter(labels[cells])),set()))==1 for cells in variants)
+                # A table label must identify exactly one complete interval series.
+                if applicable and len({next(iter(labels[c])) for c in variants}) != len(variants):
+                    return None
+
                 def describe(cells):
                     names = labels.get(cells, set())
                     row=f"({next(iter(names))})" if len(names)==1 else ""
@@ -137,8 +141,13 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                                 continue
                             indices=numbered[1].split()
                             if len(indices)>=count and indices==list(map(str,range(1,len(indices)+1))):
-                                reason=(f"For {next(iter(conditions[row[1]]))}, use row {row}. " if applicable else "")
-                                return (reason+f"Row {row} has {count} buckets (columns 1 to {count}). "
+                                if applicable:
+                                    clause = next(iter(conditions[row[1]]))
+                                    return (
+                                        f"For {clause}, use row {row} (t measured in years). "
+                                        f"Row {row} has {count} buckets with boundaries: {values}."
+                                    )
+                                return (f"Row {row} has {count} buckets (columns 1 to {count}). "
                                         f"Row {row} boundaries: {', '.join(cells)}.")
                     prefix=f"Row {row} has " if row else ""
                     return f"{prefix}{count} buckets: {values}."

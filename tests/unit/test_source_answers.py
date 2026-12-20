@@ -43,3 +43,28 @@ def test_neighbor_must_share_parent_and_subject():
     assert _related_glossary(anchor, [anchor, related], "BAC") == related
     related.metadata["parent_id"] = "other"
     assert _related_glossary(anchor, [anchor, related], "BAC") is None
+
+
+def test_numbered_definition_binds_inline_alias_and_ignores_unasked_rules():
+    from riskagent_agenticrag.rag.source_answers import numbered_definition
+
+    text = "8.1 Profit and loss (P&L) margin (PM): a measure of net revenues.\n8.2 Further rules."
+    assert "net revenues" in numbered_definition("Define PnL margin", [text])
+    assert not numbered_definition("Define PnL", [text])
+    assert not numbered_definition("Define PM", [text, text.replace("net", "gross")])
+    assert not numbered_definition("Define PM", [text.replace("8.2", "Except under")])
+
+
+def test_scoped_definition_preserves_counterparty_and_proxy_rule():
+    definition = "Probability of default (PD) is the likelihood of default over a specified horizon."
+    scope = (
+        "Regulatory ABC must be calculated from losses resulting from default of the counterparty. "
+        "These are sets of inputs: (a) term structure of market-implied probability of default (PD); "
+        "The term structure of market-implied PD must be estimated from credit spreads observed in the markets. "
+        "For counterparties whose credit is not actively traded (ie illiquid counterparties), "
+        "the market-implied PD must be estimated from proxy credit spreads."
+    )
+    q = "What is probability of default in ABC?"
+    answer = scoped_input(q, [scope, definition])
+    assert "for the counterparty" in answer and "proxy credit spreads" in answer
+    assert not scoped_input(q, [scope.replace("counterparty", "bank"), definition])

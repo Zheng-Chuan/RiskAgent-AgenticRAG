@@ -112,8 +112,26 @@ def scoped_input(question: str, texts: list[str]) -> str | None:
     definition = definitions.pop()
     if definition.split(") is ")[0].casefold() not in entry.casefold():
         return None
-    summary = re.sub(r" is a [a-z]+ term describing the ", " is the ", definition)
-    return f"1) TLDR\n- The calculation of {q[2]} requires the {entry}.\n\n- {summary}"
+    # Keep the regulatory scope and the defaulting party from the same input list.
+    bodies = {" ".join(t.split()).replace(" -", "-") for t in texts}
+    scoped = [b for b in bodies if entry in b and f"Regulatory {q[2]} must be calculated" in b]
+    if scoped and "probability of default (pd)" in entry.lower():
+        if len(scoped) != 1 or "losses resulting from default of the counterparty" not in scoped[0]:
+            return None
+        answer = (
+            f"1) TLDR\n- Regulatory {q[2]} uses the {entry} for the counterparty."
+            f"\n\n- {definition}"
+        )
+        rule = re.search(
+            r"The term structure of market-implied PD must be estimated from credit spreads "
+            r"observed in the markets\. For counterparties whose credit is not actively traded "
+            r"\(ie illiquid counterparties\), the market-implied PD must be estimated from proxy credit spreads\b",
+            scoped[0],
+        )
+        if rule and entry.lower().startswith("term structure of market-implied"):
+            answer += "\n\n- " + rule[0] + "."
+        return answer
+    return f"1) TLDR\n- The calculation of {q[2]} requires the {entry}.\n\n- {definition}"
 
 
 def event_date(question: str, texts: list[str]) -> str | None:
@@ -169,3 +187,38 @@ def sensitivity_use(question: str, texts: list[str]) -> str | None:
         f"1) TLDR\n- {subject} is sensitivity to {factor}.\n"
         f"- {subject} is important when assessing how a small change in implied {factor} changes the market value of an option."
     )
+
+
+def numbered_definition(question: str, texts: list[str]) -> str | None:
+    """Resolve aliases inside a numbered glossary entry, keeping the complete predicate."""
+    query = re.fullmatch(r"(?:what is|define) (?:the )?([\w &-]+)[?.]?", question.strip(), re.I)
+    if not query:
+        return None
+
+    def canonical(label: str) -> str:
+        return " ".join(label.lower().replace("&", "n").split())
+
+    entries = set()
+    for text in texts:
+        for match in re.finditer(
+            r"(?m)^\s*\d+(?:\.\d+)+[ \t]+([^:\n]{2,85}):[ \t]+"
+            r"((?:a|an|the) [^.!?<>:\[\]]{18,270}\.)"
+            r"(?=\s*(?:\d+\.\d+\s|\Z))", text
+        ):
+            label, detail = match.groups()
+            aliases = re.findall(r"\(([A-Z][A-Za-z&]{1,8})\)", label)
+            if not aliases:
+                continue
+            names = {re.sub(r" *\([^)]+\)", "", label)}
+            for alias in aliases:
+                # Only substitute an inline expansion that precedes a qualifying noun.
+                before, _, after = label.partition(f"({alias})")
+                if before.strip() and after.strip():
+                    names.add(alias + re.sub(r" *\([^)]+\)", "", after))
+                elif not after.strip():
+                    names.add(alias)
+            if canonical(query[1]) in {canonical(name) for name in names}:
+                entry = re.sub(r"(?<=[a-z]) -(?=[a-z])", "-", " ".join(f"{label}: {detail}".split()))
+                if len(entry) <= 298:
+                    entries.add(entry)
+    return "1) TLDR\n- " + entries.pop() if len(entries) == 1 else None

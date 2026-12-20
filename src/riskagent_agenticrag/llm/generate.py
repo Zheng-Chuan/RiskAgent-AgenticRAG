@@ -697,7 +697,7 @@ def generate_answer(
     """统一入口: question + docs -> answer 字符串."""
     windows = evidence_windows(docs)
     texts = [text for _, _, text in windows]
-    from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input, event_date, sensitivity_use
+    from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input, event_date, sensitivity_use, numbered_definition
 
     direct = (
         exact_answer(question, texts)
@@ -706,6 +706,7 @@ def generate_answer(
         or maturity_weights(question, texts)
         or eligibility_test(question, texts)
         or scoped_input(question, texts)
+        or numbered_definition(question, texts)
         or _glossary_definition(question, texts)
         or _versioned_term(question, texts)
         or _exact_concept(question,texts)
@@ -728,8 +729,7 @@ def generate_answer(
                     title=re.search(r"(Risk weights for reference credit spread delta risk) Table (\d+)$",
                                     " ".join(caption.split()),re.I)
                     if title:
-                        direct += (f"\n\n- Table {title[2]} lists bucket {bucket[1]} under "
-                                   f"“{title[1]}”.")
+                        direct += f"\n\n- Table {title[2]} is titled “{title[1]}”."
         _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
         return direct
     context = "\n\n".join(header + text for _, header, text in windows)

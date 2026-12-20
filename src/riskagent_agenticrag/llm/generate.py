@@ -697,7 +697,7 @@ def generate_answer(
     """统一入口: question + docs -> answer 字符串."""
     windows = evidence_windows(docs)
     texts = [text for _, _, text in windows]
-    from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input, event_date, sensitivity_use, numbered_definition
+    from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input, event_date, sensitivity_use, numbered_definition, explicit_definition
 
     direct = (
         exact_answer(question, texts)
@@ -706,6 +706,7 @@ def generate_answer(
         or maturity_weights(question, texts)
         or eligibility_test(question, texts)
         or scoped_input(question, texts)
+        or explicit_definition(question, texts)
         or numbered_definition(question, texts)
         or _glossary_definition(question, texts)
         or _versioned_term(question, texts)
@@ -769,6 +770,29 @@ def generate_answer(
         system_prompt += (
             "\nFor a status lookup, return only the requested entity, date, column names and literal "
             "cell values. Include a legend explanation only when requested and supported by the source."
+        )
+    # Describe the output scope next to the user task, outside retrieved data.
+    # Keep multipart requirements and exceptions even when brevity is requested.
+    if re.search(r"\bstatus(?:es)?\b", question, re.I) and not re.search(
+        r"\b(?:why|explain|changes?|history|compare|meaning|progress|since)\b", question, re.I
+    ):
+        prompt += (
+            "\nFor this point-in-time lookup, give one row per requested entity and date with every requested "
+            "column, the entity, date, cell values and applicable qualifications. "
+            "Stop after the requested rows. Do not append unrelated events."
+        )
+    elif re.fullmatch(r"(?:what is|define) [\w ()-]{2,75}[?.]?", question.strip(), re.I) and not re.search(
+        r"\b(?:and|or|how|why|when|with|in|versus|between|difference|under|requirements?|criteria|rules?|limits?|formula|purpose|impact|examples?)\b", question, re.I
+    ):
+        prompt += (
+            "\nSupply only the defining sentence with all its conditions and exclusions. "
+            "Do not append estimation procedures, examples or implementation rules."
+        )
+    elif re.search(r"\bwhat risk (?:does|do)\b", question, re.I):
+        prompt += (
+            "\nGive the definition and the specific risk, each once in a separate bullet. "
+            "State the loss and its drivers with their qualifications. "
+            "Exclude alternative generic descriptions once the risk is identified."
         )
     prev_sys = getattr(_system_prompt_local, "value", None)
     _system_prompt_local.value = system_prompt

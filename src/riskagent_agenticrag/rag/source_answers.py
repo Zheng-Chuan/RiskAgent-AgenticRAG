@@ -222,3 +222,42 @@ def numbered_definition(question: str, texts: list[str]) -> str | None:
                 if len(entry) <= 298:
                     entries.add(entry)
     return "1) TLDR\n- " + entries.pop() if len(entries) == 1 else None
+
+
+def explicit_definition(question: str, texts: list[str]) -> str | None:
+    """Keep the exact defining sentence when the user supplies the expanded name."""
+    query = re.fullmatch(
+        r"(?i:what is|define) (?i:an? |the )?([a-zA-Z -]{4,72}) \(([A-Z]{2,8})\)[?.]?",
+        question.strip(),
+    )
+    if not query:
+        return None
+    full, symbol = query.groups()
+    parts = re.findall(r"[a-z]+", full.lower())
+    if "".join(w[0] for w in parts) != symbol.lower():
+        return None
+    # A conditional, partial sentence or another meaning of the acronym must
+    # not produce a short definition stripped of its scope.
+    pattern = re.compile(
+        re.escape(symbol) + r"(?: for [^.!?<>;:\[\]]{2,80})? is defined as "
+        r"[^.!?<>;:\[\]]{12,196}\.(?=\s|$)"
+    )
+    candidates = set()
+    for text in texts:
+        body = " ".join(text.split())
+        for match in re.finditer(r"([A-Za-z -]{2,70}) \(" + symbol + r"\)", body):
+            if not match[1].lower().endswith(full.lower()):
+                return None
+        m = pattern.match(body)
+        if not m:
+            continue
+        if re.match(r"(?i)\s*(?:unless|except|however|provided that|subject to)\b", body[m.end():]):
+            return None
+        # Require both the subject and the event in the definition itself.
+        words = set(re.findall(r"[a-z]+", m[0].lower()))
+        if not {w for w in parts if len(w) > 2} <= words:
+            return None
+        candidates.add(m[0])
+    if len(candidates) == 1:
+        return "1) TLDR\n- " + candidates.pop()
+    return None

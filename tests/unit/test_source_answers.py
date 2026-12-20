@@ -68,3 +68,26 @@ def test_scoped_definition_preserves_counterparty_and_proxy_rule():
     answer = scoped_input(q, [scope, definition])
     assert "for the counterparty" in answer and "proxy credit spreads" in answer
     assert not scoped_input(q, [scope.replace("counterparty", "bank"), definition])
+
+
+def test_definition_keeps_qualifier_and_excludes_separate_procedure():
+    from riskagent_agenticrag.rag.source_answers import explicit_definition
+
+    question = "What is gross cash flow (GCF)?"
+    sentence = "GCF for a branch is defined as the gross cash flow before taxes."
+    assert explicit_definition(question, [sentence + " Report it weekly."]) == "1) TLDR\n- " + sentence
+    for doc in ("Sometimes " + sentence, sentence[:-1], sentence + " Except when insolvent.",
+                "GCF is defined as the guaranteed collateral fund."):
+        assert explicit_definition(question, [doc]) is None
+
+
+def test_explicit_definition_defers_on_scope_conflict_or_multipart():
+    from riskagent_agenticrag.rag.source_answers import explicit_definition
+
+    q = "Define gross cash flow (GCF)"
+    a = "GCF is defined as gross cash flow after fees."
+    b = a.replace("after", "before")
+    assert explicit_definition(q, [a, b]) is None
+    assert explicit_definition(q, [a, "Green climate fund (GCF)"]) is None
+    assert explicit_definition(q + " and explain the assumptions", [a]) is None
+    assert explicit_definition(q.replace("gross", "net"), [a]) is None

@@ -57,7 +57,7 @@ class Week6CitationPrecisionQualityTest(unittest.TestCase):
         unsupported = [row for row in out.details if row["id"] == "unsupported"][0]
         self.assertTrue(unsupported["unsupported_sentences"])
 
-    def test_llm_mode_falls_back_to_heuristic_when_judge_output_is_invalid(self) -> None:
+    def test_only_legacy_judges_fall_back_when_output_is_invalid(self) -> None:
         from unittest.mock import MagicMock, patch
 
         from riskagent_agenticrag.evaluation.citation_precision import (
@@ -75,7 +75,14 @@ class Week6CitationPrecisionQualityTest(unittest.TestCase):
 
         fake_judge = MagicMock(invoke=MagicMock(return_value="not-json"))
         with patch("riskagent_agenticrag.evaluation.citation_precision.get_judge_llm", return_value=fake_judge):
-            out = try_compute_citation_precision(samples=samples, mode="llm")
+            with patch.dict(os.environ, {"EVAL_CITATION_PROTOCOL": "positions"}):
+                rejected = try_compute_citation_precision(samples=samples, mode="llm")
+            self.assertFalse(rejected.ok)
+            self.assertEqual(rejected.metrics, {})
+            self.assertEqual(rejected.details[0]["mode"], "llm")
+            self.assertIn("error", rejected.details[0])
+            with patch.dict(os.environ, {"EVAL_CITATION_PROTOCOL": "legacy"}):
+                out = try_compute_citation_precision(samples=samples, mode="llm")
 
         self.assertTrue(out.ok)
         self.assertGreaterEqual(float(out.metrics.get("citation_precision", 0.0)), 0.99)
@@ -134,6 +141,11 @@ class Week6CitationPrecisionQualityTest(unittest.TestCase):
                 os.environ["OPENROUTER_APP_NAME"] = original_title
 
     def test_llm_mode_uses_bounded_parallelism(self) -> None:
+        for protocol in ("positions", "legacy"):
+            with self.subTest(protocol=protocol):
+                self._check_parallelism(protocol)
+
+    def _check_parallelism(self, protocol: str) -> None:
         from threading import Lock
         from unittest.mock import patch
 
@@ -173,12 +185,19 @@ class Week6CitationPrecisionQualityTest(unittest.TestCase):
 
         class _FakeJudge:
             def invoke(self, prompt: str) -> str:
-                assert "citation_precision_judge" in prompt
+                if protocol == "positions":
+                    request = json.loads(prompt)
+                    assert [f["id"] for f in request["facts"]] == [0]
+                    assert "supported_ids" in request["instruction"]
+                else:
+                    assert "citation_precision_judge" in prompt
                 with lock:
                     state["active"] += 1
                     state["max_active"] = max(state["max_active"], state["active"])
                 try:
                     time.sleep(0.05)
+                    if protocol == "positions":
+                        return json.dumps({"supported_ids": [0]})
                     return json.dumps(
                         {
                             "total_sentences": 1,
@@ -196,7 +215,9 @@ class Week6CitationPrecisionQualityTest(unittest.TestCase):
         try:
             os.environ["EVAL_CITATION_JUDGE_MAX_CONCURRENCY"] = "2"
             os.environ["EVAL_CITATION_JUDGE_PROGRESS"] = "false"
-            with patch("riskagent_agenticrag.evaluation.citation_precision.get_judge_llm", side_effect=lambda: _FakeJudge()):
+            with patch.dict(os.environ, {"EVAL_CITATION_PROTOCOL": protocol}), patch(
+                "riskagent_agenticrag.evaluation.citation_precision.get_judge_llm", side_effect=lambda: _FakeJudge()
+            ):
                 out = try_compute_citation_precision(samples=samples, mode="llm")
         finally:
             if original_concurrency is None:
@@ -210,5 +231,7 @@ class Week6CitationPrecisionQualityTest(unittest.TestCase):
 
         self.assertTrue(out.ok)
         self.assertEqual([row["id"] for row in out.details], ["s1", "s2", "s3", "s4"])
+        self.assertEqual(out.metrics["judged"], 4)
+        self.assertTrue(all(row["mode"] == "llm" for row in out.details))
         self.assertGreaterEqual(state["max_active"], 2)
         self.assertLessEqual(state["max_active"], 2)

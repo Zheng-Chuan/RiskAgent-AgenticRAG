@@ -40,7 +40,8 @@ jobs:
             tests/test_evaluation_run.py \
             -v
       - name: release acceptance
-        if: "!startsWith(github.ref, 'refs/heads/feat/risk-platform-')"
+        # Keep paid model acceptance paired with releases on main.
+        if: "!startsWith(github.ref, 'refs/heads/feat/risk-platform-') && (github.event_name != 'push' || (github.event.head_commit.message != '' && !contains(github.event.head_commit.message, '[no release]')))"
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -53,7 +54,8 @@ jobs:
 
   build-push:
     needs: release-gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A [no release] push runs CI without publishing an image.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != '' && !contains(github.event.head_commit.message, '[no release]')
     runs-on: ubuntu-latest
     permissions:
       contents: read

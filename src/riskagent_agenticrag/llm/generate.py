@@ -638,11 +638,20 @@ def _exact_concept(question: str, texts:list[str]) -> str | None:
             entry=re.fullmatch(r"\s*[-*]\s+("+re.escape(term)+r": (?:occurs when|arises when|refers to|is defined as) [^<>\[\]]{20,255}\.)",line,re.I)
             if entry:
                 found.add(entry[1])
+        if re.fullmatch(r"[A-Z][A-Za-z -]+ (?:[IVX]+|[0-9]+)",term):
+            # A version is a separate subject. Match only a self-contained
+            # definition, never a heading followed by background material.
+            entry=re.match(re.escape(term)+r" is (?:a |an |the )[^.!?<>\[\]]{20,270}\.", " ".join(text.split()))
+            if entry:
+                found.add(entry[0])
         if re.fullmatch(r"[A-Z][a-z]+[A-Z]{2,6}",term):
             # A spelling neighbour is never an alias. Require explicit term,
             # expanded name and predicate in the same sentence.
-            for entry in re.finditer(r"\b(?:The )?"+re.escape(term)+r" \([A-Z][A-Za-z -]{5,60}\) is [^.!?<>\[\]]{20,255}\.", " ".join(text.split())):
-                found.add(entry[0])
+            for entry in re.finditer(r"\b(?:The )?"+re.escape(term)+r" \([A-Z][A-Za-z -]{5,60}\) is [^.!?<>\[\]]{20,298}\.", re.sub(r"(?<=[a-z]) -(?=[a-z])","-", " ".join(text.split()))):
+                # Preserve qualifiers. Never truncate a sentence to fit the verifier.
+                sentence = entry[0] if len(entry[0]) <= 300 else entry[0].removeprefix("The ")
+                if len(sentence) <= 300:
+                    found.add(sentence)
     return "1) TLDR\n- "+found.pop() if len(found)==1 else None
 
 
@@ -707,8 +716,11 @@ def generate_answer(
                 if (source and source==table_source and
                     "risk weights for reference credit spread delta risk" in " ".join(caption.lower().split())
                     and re.search(r"\|\s*"+bucket[1]+r"\s*\|",table)):
-                    direct += (f"\n\n- The table listing bucket {bucket[1]} gives risk weights for reference credit "
-                               "spread delta risk, not a separate vega weight.")
+                    title=re.search(r"(Risk weights for reference credit spread delta risk) Table (\d+)$",
+                                    " ".join(caption.split()),re.I)
+                    if title:
+                        direct += (f"\n\n- Table {title[2]} lists bucket {bucket[1]} under "
+                                   f"“{title[1]}”.")
         _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
         return direct
     context = "\n\n".join(header + text for _, header, text in windows)

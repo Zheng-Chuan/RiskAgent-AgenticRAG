@@ -78,12 +78,17 @@ def snapshot(docs: list[Document]) -> str:
 
 
 def _definition(text: str, names: set[str]) -> bool:
+    # A colon inside navigation text or a cross-reference is not a glossary entry.
+    for line in text.splitlines():
+        entry = re.fullmatch(r"\s*(?:[-*•]\s+)?([^:]{2,70}):\s+([^:]{20,})", line)
+        if entry and _normalize(entry[1]) in names and (line.strip().startswith(("-","*","•")) or line.rstrip().endswith(".")) and not re.search(r"https?://|§",entry[2]):
+            return True
     body = _normalize(text)
     return any(
         re.search(
             r"(?<!\w)"
             + re.escape(name)
-            + r"(?: \([^)]{1,50}\))?\s*(?:[:–—]| (?:is|are|refers to|means|measures|describes|compares|formulates|develops|establishes|provides|represents|sets|requires|protects|consists of) )[^.\n]{20,}",
+            + r"(?: \([^)]{1,50}\))?\s*(?: (?:is|are|refers to|means|measures|describes|compares|formulates|develops|establishes|provides|represents|sets|requires|protects|consists of) )[^.\n]{20,}",
             body,
         )
         for name in names

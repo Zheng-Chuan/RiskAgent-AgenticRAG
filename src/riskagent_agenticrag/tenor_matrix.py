@@ -114,6 +114,16 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                             if cells in variants:
                                 labels.setdefault(cells, set()).add(match[1])
 
+                conditions={}
+                for text in texts:
+                    compact=" ".join(text.split()).replace("matur ity","maturity")
+                    for clause, row in re.findall(
+                        r"For ([^.!?]{15,190}maturity dimensions? \(excluding implied volatilities\)) "
+                        r"\(t, where t is measured in years\), the buckets in row \(([A-Z])\) below must be used",
+                        compact):
+                        conditions.setdefault(row,set()).add(clause)
+                applicable=all(len(labels.get(cells,set()))==1 and
+                               len(conditions.get(next(iter(labels[cells])),set()))==1 for cells in variants)
                 def describe(cells):
                     names = labels.get(cells, set())
                     row=f"({next(iter(names))})" if len(names)==1 else ""
@@ -127,14 +137,15 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                                 continue
                             indices=numbered[1].split()
                             if len(indices)>=count and indices==list(map(str,range(1,len(indices)+1))):
-                                return (f"Row {row} has {count} buckets (columns 1 to {count}). "
+                                reason=(f"For {next(iter(conditions[row[1]]))}, use row {row}. " if applicable else "")
+                                return (reason+f"Row {row} has {count} buckets (columns 1 to {count}). "
                                         f"Row {row} boundaries: {', '.join(cells)}.")
                     prefix=f"Row {row} has " if row else ""
                     return f"{prefix}{count} buckets: {values}."
 
                 return (
-                    f"1) TLDR\n- Please specify which bucket row starting at {interval[0]} applies.\n"
-                    + "\n".join(
+                    ("1) TLDR\n" if applicable else f"1) TLDR\n- Please specify which bucket row starting at {interval[0]} applies.\n")
+                    + "\n\n".join(
                         f"- {describe(cells)}"
                         for cells in sorted(variants, key=len, reverse=True)
                     )

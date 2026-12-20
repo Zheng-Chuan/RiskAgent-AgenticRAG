@@ -167,5 +167,5 @@ def sensitivity_use(question: str, texts: list[str]) -> str | None:
         return None
     return (
         f"1) TLDR\n- {subject} is sensitivity to {factor}.\n"
-        f"- For an option, {subject} measures the change in its market value for a small change in implied {factor}."
+        f"- {subject} is important when assessing how a small change in implied {factor} changes the market value of an option."
     )

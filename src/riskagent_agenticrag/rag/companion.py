@@ -206,10 +206,36 @@ class CompanionIndex:
         keys={doc_key(d) for d in context}
         return (context+[d for d in docs if doc_key(d) not in keys])[:k]
 
+    def _row_conditions(self,question:str,docs:list[Document],k:int) -> list[Document] | None:
+        """Locate table-specific applicability rules on the same page as named rows."""
+        if k<3 or not re.search(r"\bbucket",question,re.I):
+            return None
+        for labelled in docs[:k]:
+            meta=labelled.metadata
+            m=re.search(r"Table (\d+)\s+Row Bucket",labelled.page_content)
+            if not m or not meta.get("parent_id") or meta.get("page") is None:
+                continue
+            keys=("source","parent_id","page","document_version","snapshot_id")
+            def linked(d):
+                return all(d.metadata.get(key)==meta.get(key) for key in keys)
+            tables=[d for d in docs[:k] if linked(d) and "≤t<" in d.page_content and "|" in d.page_content]
+            conditions=[d for d,_,_ in self.passages if linked(d)
+                        and re.search(r"as set out in Table "+m[1]+r"\b",d.page_content)
+                        and "buckets in row" in d.page_content]
+            if len(conditions)!=1 or len(tables)!=1:
+                continue
+            group=[]
+            for item,kind in ((tables[0],"interval_table"),(labelled,"labelled_rows"),(conditions[0],"row_conditions")):
+                group.append(Document(page_content=item.page_content,metadata={
+                    **item.metadata,"evidence_kind":kind,"expanded_text":item.page_content}))
+            used={doc_key(d) for d in group}
+            return (group+[d for d in docs if doc_key(d) not in used])[:k]
+        return None
+
     def include(self, question: str, docs: list[Document], k: int) -> list[Document]:
         if k < 2 or not docs:
             return docs
-        boundary = self._metric_boundary(question, docs, k)
+        boundary = self._row_conditions(question,docs,k) or self._metric_boundary(question, docs, k)
         if boundary:
             return boundary
         # The replaceable slot must not change its own eligibility on a replay.

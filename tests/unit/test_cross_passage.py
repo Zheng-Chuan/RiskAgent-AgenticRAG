@@ -74,3 +74,41 @@ def test_column_range_only_with_verified_header():
     source = "Row Bucket\n1 2 3\n(X) 0≤t<2 2≤t<3 3≤t<∞"
     assert "columns 1 to 3" in exact_answer(q, rows + [source])
     assert "columns" not in exact_answer(q, rows + [source.replace("1 2 3", "1 3 4")])
+
+
+def test_navigation_heading_cannot_satisfy_definition():
+    from riskagent_agenticrag.rag.evidence_plan import _definition
+
+    assert not _definition(
+        "Further information:\nFramework III: Finalising new standards", {"framework iii"}
+    )
+    assert _definition("- Framework III: international transmission standards.", {"framework iii"})
+
+
+def test_explicit_term_beats_longer_spelling_and_has_one_citation():
+    from riskagent_agenticrag.llm.generate import _exact_concept
+    from riskagent_agenticrag.rag.agentic_primitives import attach_citations_to_each_paragraph
+
+    exact = (
+        "The BalTR (Balance Transfer Rule) is the rule for mark -to-market changes in the account."
+    )
+    other = "BallTR is the rule for changes to the account when trading abroad."
+    answer = _exact_concept("What is BalTR?", [other, exact])
+    assert "mark-to-market" in answer
+    citations = [
+        dict(source="manual", chunk_id=str(i), text=t) for i, t in enumerate([other, exact])
+    ]
+    final = attach_citations_to_each_paragraph(answer, citations)
+    assert "chunk_id=1" in final and "chunk_id=0" not in final
+
+
+def test_applicability_requires_both_rows_and_exact_header():
+    table = "|0≤t<1|1≤t<∞|\n|0≤t<1|1≤t<3|3≤t<∞|"
+    labels = "Table 3\nRow Bucket\n1 2 3\n(A) 0≤t<1 1≤t<∞\n(B) 0≤t<1 1≤t<3 3≤t<∞"
+    scope = "For financial risk factors with {} maturity dimension{} (excluding implied volatilities) (t, where t is measured in years), the buckets in row ({}) below must be used."
+    question = "What liquidity horizon bucket boundaries follow 0<=t<1?"
+    a = scope.format("one", "", "A")
+    b = scope.format("several", "s", "B")
+    assert "specify" in exact_answer(question, [table, labels, a])
+    answer = exact_answer(question, [table, labels, a, b])
+    assert "use row (A)" in answer and "use row (B)" in answer and "specify" not in answer

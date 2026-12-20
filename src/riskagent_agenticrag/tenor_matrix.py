@@ -118,7 +118,7 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                 return (
                     "1) TLDR\n- The opening interval matches multiple bucket rows. Please specify the applicable row.\n"
                     + "\n".join(
-                        f"- {label(cells)}{len(cells)} buckets: {', '.join(cells)}."
+                        f"- {label(cells)}{len(cells)} buckets. Boundaries in order: {' | '.join(cells)}."
                         for cells in sorted(variants, key=len, reverse=True)
                     )
                 )

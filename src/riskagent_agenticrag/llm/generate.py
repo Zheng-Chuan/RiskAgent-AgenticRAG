@@ -618,7 +618,32 @@ def _versioned_term(question: str, texts: list[str]) -> str | None:
     }
     if len(terms) != 1:
         return None
-    return f"1) TLDR\n- {terms.pop()}"
+    sentence=terms.pop()
+    expansion = re.search(r"((?:[A-Z][a-z]+ ){2,8})" + re.escape(marker), sentence)
+    if not expansion:
+        return None
+    label=expansion[1].strip().removeprefix("The ")
+    return f"1) TLDR\n- {match[1]} refers to the {label}. {sentence}"
+
+
+def _exact_concept(question: str, texts:list[str]) -> str | None:
+    """Return an explicit subject definition without extending it to a new domain."""
+    match=re.fullmatch(r"(?:what is|define) (?:the )?([a-zA-Z -]{3,55})[?.]?",question.strip(),re.I)
+    if not match:
+        return None
+    term=match[1]
+    found=set()
+    for text in texts:
+        for line in text.splitlines():
+            entry=re.fullmatch(r"\s*[-*]\s+("+re.escape(term)+r": (?:occurs when|arises when|refers to|is defined as) [^<>\[\]]{20,255}\.)",line,re.I)
+            if entry:
+                found.add(entry[1])
+        if re.fullmatch(r"[A-Z][a-z]+[A-Z]{2,6}",term):
+            # A spelling neighbour is never an alias. Require explicit term,
+            # expanded name and predicate in the same sentence.
+            for entry in re.finditer(r"\b(?:The )?"+re.escape(term)+r" \([A-Z][A-Za-z -]{5,60}\) is [^.!?<>\[\]]{20,255}\.", " ".join(text.split())):
+                found.add(entry[0])
+    return "1) TLDR\n- "+found.pop() if len(found)==1 else None
 
 
 def _near_acronym(question: str, texts: list[str]) -> str | None:
@@ -658,6 +683,7 @@ def generate_answer(
         exact_answer(question, texts)
         or _glossary_definition(question, texts)
         or _versioned_term(question, texts)
+        or _exact_concept(question,texts)
         or _near_acronym(question, texts)
     )
     if direct:
@@ -684,15 +710,17 @@ def generate_answer(
         system_prompt += (
             "\nInterpret a conceptual question as asking for a definition, not a numerical estimate. "
             "Use sourced descriptions of what a concept does or measures. A mention in a formula alone is insufficient. "
-            "For a comparison define BOTH sides from the contexts before describing a supported distinction. "
+            "For a comparison, use a passage contrasting both sides. State the distinction it explicitly supports. "
             "Keep the requested scope, dates and units. Do not substitute similarly named terms. "
             "Avoid inline source numbers because the system attaches citations. "
             "For a single term give its shortest complete sourced definition and only the role in the "
             "requested scope. Use one short sentence per fact, preserving original qualifiers. "
             "If the source explains an institution through its functions, report those functions. "
-            "For eligibility questions give the documented test and consequences. "
+            "For eligibility explain the test and consequences. Never introduce a list of criteria unless the whole list is available. "
             "For abbreviations quote the expansion matching that exact version. "
-            "Exclude unrelated history, dates, adjacent regulations and extra procedural details."
+            "Prefer one sentence quoted exactly from a source per fact. Do not merge two sentences with a comma. "
+            "For scoped terms, give the core definition then a separate short sentence on its role. "
+            "Keep prohibitions distinct from definitions. Exclude unrelated history and extra procedures."
         )
     if re.search(r"\bstatus(?:es)?\b", question, re.I):
         system_prompt += (

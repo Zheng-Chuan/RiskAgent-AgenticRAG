@@ -140,3 +140,43 @@ def test_versioned_term_must_be_explicit_and_unambiguous():
     assert original in _versioned_term(query, [original, original.replace("II", "III")])
     assert _versioned_term(query, [original.replace("II", "III")]) is None
     assert _versioned_term(query, [original, original.replace("annual", "monthly")]) is None
+
+
+def test_comparison_retrieves_a_joint_explanation():
+    doc = passage(
+        "definition",
+        "The boundary between spot trades and forward trades concerns immediate delivery as opposed to delivery at a future date.",
+    )
+    docs = [passage("generic", "Spot trades are a class of financial transactions.")]
+    result, trace = EvidencePlanner([doc]).complete(
+        ["spot trades", "forward trades"], docs, 3, None
+    )
+    assert result[1].page_content == doc.page_content
+    assert trace["contrast"] == "definition"
+
+
+def test_exact_concept_rejects_different_acronym_and_conflict():
+    from riskagent_agenticrag.llm.generate import _exact_concept
+
+    line = "The BalAD (Balance Adjustment) is a change based on the daily balance."
+    name = "What is BalAD?"
+    assert line in _exact_concept(name, [line])
+    assert _exact_concept(name, [line.replace("BalAD", "BallAD")]) is None
+    assert _exact_concept(name, [line, line.replace("daily", "monthly")]) is None
+    assert _exact_concept(
+        "What is adverse risk?",
+        ["- Adverse risk: occurs when credit improves but the portfolio loses value."],
+    )
+
+
+def test_formula_is_supporting_material_only():
+    term = passage("terms", "Annual cash flow is the net sum of transactions in the last year.")
+    term.metadata.update(title="Annual cash flow", document_version="v1", content_hash="cash")
+    application = passage(
+        "formula", "The ratio is calculated from annual cash flow and liabilities."
+    )
+    result, trace = EvidencePlanner([application]).complete(
+        ["annual cash flow (ACF)"], [passage("intro", "Overview")], 5, lambda: [term]
+    )
+    assert trace["inserted"] == ["terms", "formula"]
+    assert result[2].metadata["evidence_origin"] == "application"

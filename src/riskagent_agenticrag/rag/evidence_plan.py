@@ -57,6 +57,11 @@ def _names(term: str) -> set[str]:
         return {_normalize(term[: short.start()]), _normalize(short[1])}
     core = _normalize(re.split(" in ", term, flags=re.I)[0])
     names = {_normalize(term), core}
+    # Decimal versions of Roman-numbered framework revisions occur in regulatory prose.
+    revision = re.fullmatch(r"(.+) (i{1,3}|iv|v)(\.\d+)", core)
+    if revision:
+        major = ("i", "ii", "iii", "iv", "v").index(revision[2]) + 1
+        names.add(f"{revision[1]} {major}{revision[3]}")
     if core.endswith(" probability"):
         names.add("probability of " + core.removesuffix(" probability"))
     return names
@@ -117,6 +122,32 @@ def _role(doc: Document, names: set[str]) -> int:
     return 0
 
 
+def _contrast(doc: Document, terms: list[str]) -> int:
+    """Look for an explicit relationship between both subjects in one passage."""
+    text = _normalize(doc.page_content[:900])
+    if not all(
+        any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text) for n in _names(t))
+        for t in terms
+    ):
+        return 0
+    if re.search(
+        r"\b(as opposed to|whereas|unlike|in contrast|remained unaddressed|replaced by)\b", text
+    ):
+        return 3
+    if re.search(r"\b(consists of|boundary between|compared with|differences between)\b", text):
+        return 2
+    return 0
+
+
+def _application(d: Document, names: set[str]) -> bool:
+    """Locate an independent prose description of where a defined parameter enters a calculation."""
+    text = _normalize(d.page_content[:900])
+    return bool(
+        re.search(r"\b(?:formula|calculation|equation|computed|calculated)\b", text)
+        and any(" " in n and re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text) for n in names)
+    )
+
+
 class EvidencePlanner:
     def __init__(self, docs: list[Document]):
         self.passages = [
@@ -140,6 +171,8 @@ class EvidencePlanner:
             "inserted": [],
             "catalog_enabled": provider is not None,
         }
+        if len(terms) == 2 and not any(_contrast(d, terms) for d in docs):
+            needed = terms.copy()
         if not needed or k < 2:
             return docs, trace
         catalog = provider() if provider else []
@@ -147,6 +180,31 @@ class EvidencePlanner:
             trace["snapshot"] = snapshot(catalog)
         chosen = []
         existing = {d.metadata.get("chunk_id") for d in docs}
+        if len(terms) == 2:
+            options = [
+                d
+                for d in [*catalog, *self.passages]
+                if d.metadata["chunk_id"] not in existing and _contrast(d, terms)
+            ]
+            if options:
+                best = max(options, key=lambda d: _contrast(d, terms))
+                chosen.append(
+                    Document(
+                        page_content=best.page_content,
+                        metadata={
+                            **best.metadata,
+                            "evidence_origin": "catalog"
+                            if best.metadata.get("content_hash")
+                            else "corpus",
+                            "evidence_subject": " / ".join(terms),
+                        },
+                    )
+                )
+                existing.add(best.metadata["chunk_id"])
+                trace["inserted"].append(best.metadata["chunk_id"])
+                trace["contrast"] = best.metadata["chunk_id"]
+                if _contrast(best, terms) == 3:
+                    needed = []
         for term in needed:
             names = _names(term)
             # Recover evidence buried by parent expansion or by truncation.
@@ -179,6 +237,9 @@ class EvidencePlanner:
             matches = [d for d in catalog if _catalog_match(d, names)]
             matches.sort(
                 key=lambda d: (
+                    not bool(
+                        re.search(r"\([A-Za-z]{2,12}\) is (?:a |an |the )", d.page_content[:900])
+                    ),
                     not _definition(d.page_content[:900], names),
                     not any(_normalize(d.page_content).startswith(name + " ") for name in names),
                     "definition" not in d.metadata.get("kinds", []),
@@ -240,6 +301,28 @@ class EvidencePlanner:
                 existing.add(cid)
                 trace["inserted"].append(cid)
                 break
+
+        if len(terms) == 1 and chosen and k >= 4 and re.search(r"\([A-Z]{2,8}\)$", terms[0]):
+            names = _names(terms[0])
+            seen_sources = {d.metadata.get("source") for d in docs + chosen}
+            usages = [
+                d
+                for d in self.passages
+                if d.metadata["source"] not in seen_sources and _application(d, names)
+            ]
+            if usages:
+                best = min(usages, key=lambda d: len(d.page_content))
+                chosen.append(
+                    Document(
+                        page_content=best.page_content,
+                        metadata={
+                            **best.metadata,
+                            "evidence_origin": "application",
+                            "evidence_subject": terms[0],
+                        },
+                    )
+                )
+                trace["inserted"].append(best.metadata["chunk_id"])
 
         # Preserve rank 1. Evict redundant references before sole mentions or
         # unique source companions. Never let a bibliography displace evidence.

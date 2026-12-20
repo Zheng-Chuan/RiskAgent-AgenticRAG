@@ -86,3 +86,16 @@ def test_legacy_projection_requires_an_unambiguous_exact_anchor_and_sibling():
         assert CompanionIndex([anchor, rule, extra])._weight_rule(question, [legacy]) is None
     legacy.page_content += " changed"
     assert idx._weight_rule(question, [legacy]) is None
+
+
+def test_reapplying_phrase_selection_does_not_evict_the_best_source():
+    anchor = document("a1", "An unrelated ranked seed")
+    a = document("b", "Initial margin. Initial margin.", source="B")
+    b = document("c", "Initial margin example. Initial margin example.", source="C")
+    index = CompanionIndex([a, b])
+    question = "What is initial margin?"
+    first = index.include(question, [anchor], 2)
+    assert first[-1].metadata["chunk_id"] == "b"
+    # Simulate a persisted projection with no indexing_sources metadata.
+    assert index.include(question, [anchor, a], 2) == [anchor, a]
+    assert index.include(question, first, 2) == first

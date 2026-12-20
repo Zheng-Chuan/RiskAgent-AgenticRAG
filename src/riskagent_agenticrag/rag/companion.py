@@ -162,10 +162,13 @@ class CompanionIndex:
     def include(self, question: str, docs: list[Document], k: int) -> list[Document]:
         if k < 2 or not docs:
             return docs
+        # The replaceable slot must not change its own eligibility on a replay.
+        # This also survives projections dropping indexing_sources on a full top-k.
+        anchors = docs[: k - 1]
         choice = (
-            self._weight_rule(question, docs)
-            or self._select(question, docs)
-            or self._phrase(question, docs)
+            self._weight_rule(question, anchors)
+            or self._select(question, anchors)
+            or self._phrase(question, anchors)
         )
         if not choice:
             return docs

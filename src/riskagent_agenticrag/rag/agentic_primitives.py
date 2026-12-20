@@ -231,7 +231,7 @@ def _precise_citations(paragraph: str, candidates: list[dict[str, str]]) -> list
         quote = definition[1]
         for candidate in candidates:
             clean = re.sub(r"(?<=[a-z]) -(?=[a-z])", "-", " ".join(body(candidate).split()))
-            if quote in clean:
+            if quote in clean or quote in " ".join(body(candidate).split()):
                 return [candidate]
 
     scoped = re.fullmatch(
@@ -321,7 +321,16 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
         scored.sort(key=rank, reverse=True)
         from riskagent_agenticrag.tenor_matrix import scoped_matrix
 
-        precise = _precise_citations(p, [c for _, c in scored])
+        from riskagent_agenticrag.rag.bucket_scope import linked_evidence, requested_bucket
+
+        bucket = requested_bucket(p)
+        if bucket:
+            precise = linked_evidence(bucket, citations)
+            if not precise:
+                augmented.append(p)
+                continue
+        else:
+            precise = _precise_citations(p, [c for _, c in scored])
         if re.search(r"use row \([A-Z]\)",p) and "buckets" in p:
             from riskagent_agenticrag.tenor_matrix import interval_evidence
 
@@ -374,8 +383,7 @@ def build_evidence_set_from_docs(
             item["tool_name"] = str(doc.metadata.get("tool_name"))
         if doc.metadata.get("evidence_kind"):
             item["evidence_kind"] = str(doc.metadata.get("evidence_kind"))
-        if doc.metadata.get("evidence_kind") in {"interval_table", "labelled_rows", "row_conditions"}:
-            for name in ("parent_id", "document_version", "snapshot_id"):
+            for name in ("parent_id", "document_version", "snapshot_id", "chunk_index"):
                 if doc.metadata.get(name) is not None:
                     item[name] = doc.metadata[name]
         if doc.metadata.get("numeric_payload") is not None:

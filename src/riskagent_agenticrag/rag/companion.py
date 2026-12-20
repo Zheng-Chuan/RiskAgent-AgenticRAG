@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from collections import defaultdict
 
 from langchain_core.documents import Document
@@ -21,7 +22,8 @@ def _terms(text: str) -> set[str]:
 class CompanionIndex:
     """Keep leading ranked evidence, reserve at most one slot for a source-linked companion."""
 
-    def __init__(self, docs: list[Document]):
+    def __init__(self, docs: list[Document], *, persist_dir: Path | None = None):
+        self.persist_dir = persist_dir
         self.tables = defaultdict(list)
         self.overviews = []
         self.passages = []
@@ -168,6 +170,15 @@ class CompanionIndex:
         if not continuation:
             return None
         continuation,_=continuation
+        if k >= 5:
+            from riskagent_agenticrag.rag.bucket_scope import scoped_weight_docs
+
+            chain = scoped_weight_docs(
+                requested[1], continuation, [d for d, _, _ in self.passages], self.persist_dir
+            )
+            if chain:
+                used = {doc_key(d) for d in chain}
+                return (chain + [d for d in docs if doc_key(d) not in used])[:k]
         meta=continuation.metadata
         page=meta.get("page")
         source=meta["source"]
@@ -228,8 +239,16 @@ class CompanionIndex:
             for item,kind in ((tables[0],"interval_table"),(labelled,"labelled_rows"),(conditions[0],"row_conditions")):
                 excerpt = item.page_content
                 if kind == "row_conditions":
-                    # PDF extraction can split a single word inside an applicability clause.
-                    excerpt = re.sub(r"\bmatur ity(?= dimensions?\b)", "maturity", excerpt)
+                    # Keep every complete applicability clause, excluding the trailing
+                    # partial clause for the next row on the page.
+                    lead = re.search(r"(?i)Under this approach,.*?as set out in Table \d+", excerpt, re.S)
+                    ends = list(re.finditer(r"below must be used\.", excerpt))
+                    if lead and ends and lead.start() < ends[-1].end():
+                        excerpt = excerpt[lead.start():ends[-1].end()]
+                if kind == "labelled_rows":
+                    # The previous paragraph may mention unrelated rows.
+                    start = excerpt.rfind("\n", 0, m.start())
+                    excerpt = excerpt[start+1:].split("Footnotes", 1)[0].strip()
                 group.append(Document(page_content=item.page_content,metadata={
                     **item.metadata,"evidence_kind":kind,"expanded_text":excerpt}))
             used={doc_key(d) for d in group}

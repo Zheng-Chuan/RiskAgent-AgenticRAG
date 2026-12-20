@@ -30,6 +30,8 @@ rewrite (TARG 复杂性路由)
 - **混合检索与精排**：Milvus Dense（`text-embedding-v4`）+ BM25 + RRF 融合 + 远程 `gte-rerank-v2` 精排 + 按文档/章节的多样性截断；多路改写与父块展开按查询复杂度触发。
 - **CRAG 纠错与 SEAL-RAG 预算**：检索评分分为 `sufficient` / `insufficient` / `irrelevant` 三档，不足时触发改写或扩大 `top_k`，并用固定容量（`capacity=5`）按 `chunk_id` 去重替换最弱证据。
 - **结构化输出与确定性门禁**：输出 `answer`、`citations`、`claims`、`evidence_set`、`decision_log` 与 `debug.{latency_ms, token_usage, gates}`；后置校验依次执行 **Refusal Gate**、**Evidence Gate**（含 `<untrusted_context>` 清洗与 `prompt_injection_detected` 拦截）与 **Numeric Gate**。
+- **如何复核引用**。短预览 `snippet` 最多显示 300 个字符。若清洗后的可见原文可在当前切片中唯一定位，引用还提供 `quote`、`chunk_span` 与 `chunk_sha256`。先核对 `chunk_id` 和原切片 UTF-8 内容的 SHA-256，再按从零开始的 Unicode 字符下标截取左闭右开区间。父段扩展、重排后的表格或重复片段若无法唯一还原，系统不会生成位置。
+- **跨页监管规则**。指定信用利差 vega 风险桶时，系统从相同版本的原文联引桶适用范围、分类表标题、对应行、权重条款及续段。缺少分类行、存在例外或同一条款出现不同权重时停止给出数值。相邻 delta 表和相关性矩阵不能替代分类表。
 - **可选实验模式（`AGENTIC_MODE=true`）**：提供工具调用循环 `run_agentic_rag`，内置 `hybrid_search`、`semantic_search`、`keyword_search`、`structured_lookup`、`chunk_read`、`numeric_risk_lookup` 六个工具、跨工具 RRF 合并与 1 轮门禁失败自修复；因 A/B 实测成本与通过率均不如固定工作流，生产默认关闭。
 
 ---

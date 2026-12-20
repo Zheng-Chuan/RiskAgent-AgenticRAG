@@ -707,19 +707,12 @@ def generate_answer(
         # row semantics. Do not join these by label or numeric overlap alone.
         records = [{**doc.metadata, "text": text} for doc, _, text in windows]
         lookup = [row["text"] for row in interval_evidence(records)]
-    requested = re.search(r"\bbucket (\d+)\b", question, re.I)
-    if requested and "reference credit spread vega" in question.lower():
-        # CompanionIndex already checked page adjacency, the source and the
-        # metric boundary. Never use a different document to validate an ordinal.
-        matches = [doc.metadata for doc, _, _ in windows
-                   if doc.metadata.get("evidence_kind") == "contrast_table"
-                   and doc.metadata.get("contrast_bucket") == requested[1]]
-        if len(matches) == 1 and matches[0].get("source"):
-            keys = ("source", "parent_id", "page", "document_version", "snapshot_id")
-            lookup = [text for doc, _, text in windows
-                      if all(doc.metadata.get(k) == matches[0].get(k) for k in keys)]
-        else:
-            lookup = []
+    from riskagent_agenticrag.rag.bucket_scope import weight_answer
+
+    bound = weight_answer(question, [{**d.metadata, "text": t} for d, _, t in windows])
+    if bound:
+        _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
+        return bound
     direct = (
         exact_answer(question, lookup)
         or event_date(question, texts)

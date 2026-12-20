@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import Any
 
 from langchain_core.documents import Document
@@ -51,7 +52,19 @@ def extract_citations(docs: list[Document]) -> list[dict[str, Any]]:
                 pass
         if raw_text:
             item["snippet"] = raw_text[:300]
-        for field in ("document_version", "content_hash", "publisher"):
+            # Keep the short preview contract. The full bounded, sanitized
+            # quote is eligible for a locator only if the raw child contains
+            # it verbatim exactly once. Offsets are Unicode code points in
+            # the indexed chunk, not byte offsets in a PDF or parent page.
+            content = d.page_content
+            start = content.find(raw_text)
+            if item["chunk_id"] and start >= 0 and content.find(raw_text, start + 1) < 0:
+                item["quote"] = raw_text
+                item["chunk_span"] = [start, start + len(raw_text)]
+                item["chunk_sha256"] = sha256(content.encode("utf-8")).hexdigest()
+                if meta.get("evidence_kind"):
+                    item["evidence_kind"] = str(meta["evidence_kind"])
+        for field in ("document_version", "snapshot_id", "content_hash", "publisher"):
             if field in meta:
                 item[field] = meta[field]
         citations.append(item)

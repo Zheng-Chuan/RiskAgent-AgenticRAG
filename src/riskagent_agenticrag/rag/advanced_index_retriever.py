@@ -111,7 +111,7 @@ class AdvancedIndexRetriever:
         self._persist_dir = persist_dir
         self._config = config
         self._definitions = glossary_index(sparse_docs or [])
-        self._companions = CompanionIndex(sparse_docs or [])
+        self._companions = CompanionIndex(sparse_docs or [], persist_dir=persist_dir)
         self.evidence_planner = EvidencePlanner(sparse_docs or [])
         self.evidence_provider: Provider | None = None
 

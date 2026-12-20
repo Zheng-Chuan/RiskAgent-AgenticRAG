@@ -276,6 +276,40 @@ def _explanatory_neighbor(
     return max(candidates, key=lambda item: item[:2])[2] if candidates else None
 
 
+def _focus_direct_rules(terms: list[str], docs: list[Document]) -> list[Document]:
+    """Show the complete source sentence for a named decision or scoped definition."""
+    if len(terms) != 1:
+        return docs
+    subject = terms[0]
+    if subject.casefold().endswith(" eligibility"):
+        name = re.escape(subject)
+        pattern = re.compile(
+            r"(?:^|(?<=\.)\s+)([A-Za-z][^.!?]{0,65}do not meet the requirements for the "
+            + name + r" test are deemed [^.!?]{3,85}\.)", re.I,
+        )
+    elif re.search(r" in [A-Z]{2,8}$", subject):
+        names = "|".join(re.escape(n) for n in sorted(_names(subject)))
+        pattern = re.compile(
+            r"^((?:" + names + r") \([A-Z]{2,6}\) is [^.!?]{20,180}\.)", re.I
+        )
+    else:
+        return docs
+    focused = []
+    for d in docs:
+        body = d.page_content
+        matches = list(pattern.finditer(body))
+        if len(matches) == 1:
+            hit = matches[0]
+            # Do not hide an exception or a second interpretation.
+            if not re.search(r"\b(?:except|unless|however|instead|but|subject to)\b", body, re.I):
+                d = Document(page_content=body, metadata={
+                    **d.metadata, "expanded_text": hit[1], "excerpt_start": hit.start(1),
+                    "evidence_kind": "direct_rule",
+                })
+        focused.append(d)
+    return focused
+
+
 class EvidencePlanner:
     def __init__(self, docs: list[Document]):
         self.passages = [
@@ -307,7 +341,7 @@ class EvidencePlanner:
             else None
         )
         if (not needed and not sibling) or k < 2:
-            return docs, trace
+            return _focus_direct_rules(terms, docs), trace
         catalog = provider() if provider else []
         if provider:
             trace["snapshot"] = snapshot(catalog)
@@ -485,7 +519,20 @@ class EvidencePlanner:
 
         if len(terms) == 1 and chosen and docs and k >= 4:
             related = _explanatory_neighbor(docs[0], chosen[0], terms[0], self.passages)
-            if related and related.metadata["chunk_id"] not in existing and len(chosen) < k - 2:
+            if related and len(chosen) < k - 2 and related.metadata["chunk_id"] != docs[0].metadata["chunk_id"]:
+                # A relevant explanation can already sit in the tail. Promote it
+                # before source diversity deduplication evicts it.
+                cid = related.metadata["chunk_id"]
+                if cid in existing and any(d.metadata["chunk_id"] == cid for d in docs[1:]):
+                    docs = [d for d in docs if d.metadata["chunk_id"] != cid]
+                    trace.setdefault("promoted", []).append(cid)
+                elif cid not in existing:
+                    trace["inserted"].append(cid)
+                else:
+                    related = None
+            else:
+                related = None
+            if related:
                 chosen.append(
                     Document(
                         page_content=related.page_content,
@@ -496,7 +543,6 @@ class EvidencePlanner:
                         },
                     )
                 )
-                trace["inserted"].append(related.metadata["chunk_id"])
                 existing.add(related.metadata["chunk_id"])
 
         if sibling and sibling.metadata["chunk_id"] not in existing and k >= 4:
@@ -553,6 +599,7 @@ class EvidencePlanner:
 
             rest.pop(min(range(len(rest)), key=keep))
         merged = (docs[:1] + chosen + rest)[:k]
+        merged = _focus_direct_rules(terms, merged)
         windows = evidence_windows(merged)
         trace["visible_ids"] = [d.metadata["chunk_id"] for d, _, _ in windows]
         trace["inserted"] = [cid for cid in trace["inserted"] if cid in trace["visible_ids"]]

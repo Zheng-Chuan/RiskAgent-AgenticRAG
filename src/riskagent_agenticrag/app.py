@@ -74,7 +74,7 @@ class RiskAgentSystem:
         if self._retriever is not None and self._retriever_persist_dir == persist_dir:
             return self._retriever
 
-        self._retriever = build_retriever(persist_dir=persist_dir, final_k=4)
+        self._retriever = build_retriever(persist_dir=persist_dir, final_k=5)
         self._retriever_persist_dir = persist_dir
         return self._retriever
 

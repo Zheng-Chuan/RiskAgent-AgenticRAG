@@ -638,6 +638,15 @@ def _exact_concept(question: str, texts:list[str]) -> str | None:
             entry=re.fullmatch(r"\s*[-*]\s+("+re.escape(term)+r": (?:occurs when|arises when|refers to|is defined as) [^<>\[\]]{20,255}\.)",line,re.I)
             if entry:
                 found.add(entry[1])
+        if re.search(r"(?i)\b(?:committee|board|authority|commission|council)$",term):
+            # A parenthetical cross-reference is not part of the mandate.
+            # Keep all qualification clauses following it.
+            mandate = re.sub(r" \(see [^()]{1,90}\)", "", " ".join(text.split()))
+            role = re.match(r"(?:The )?" + re.escape(term) +
+                            r" (?:formulates|establishes|sets|develops) [^.!?<>\[\]]{20,270}\.",
+                            mandate, re.I)
+            if role:
+                found.add(role[0])
         if re.fullmatch(r"[A-Z][A-Za-z -]+ (?:[IVX]+|[0-9]+)",term):
             # A version is a separate subject. Match only a self-contained
             # definition, never a heading followed by background material.

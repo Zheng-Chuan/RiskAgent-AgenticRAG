@@ -78,6 +78,18 @@ def snapshot(docs: list[Document]) -> str:
 
 
 def _definition(text: str, names: set[str]) -> bool:
+    # Regulatory glossaries have section numbers and definitions spanning
+    # multiple physical lines. Require the expanded name or its exact alias.
+    for number in re.finditer(
+        r"(?m)^\s*\d+(?:\.\d+)+[ \t]+([^:\n]{2,85}):[ \t]+", text
+    ):
+        label = _normalize(number[1])
+        base = re.sub(r"\s*\([a-z]{2,10}\)$", "", label)
+        if base not in names:
+            continue
+        tail = re.split(r"(?m)^\s*\d+(?:\.\d+)+\s+", text[number.end():], maxsplit=1)[0]
+        if re.match(r"(?i)(?:a |an |the |any )[^.]{18,460}\.", " ".join(tail.split())):
+            return True
     # A colon inside navigation text or a cross-reference is not a glossary entry.
     for line in text.splitlines():
         entry = re.fullmatch(r"\s*(?:[-*•]\s+)?([^:]{2,70}):\s+([^:]{20,})", line)
@@ -93,6 +105,10 @@ def _definition(text: str, names: set[str]) -> bool:
         )
         for name in names
         if name in body
+        # "ABC measures and reports" uses measures as a noun. A short
+        # abbreviation followed by that word is not a definition by itself.
+        and not (len(name) <= 5 and name + " measures " in body and
+                 any(len(n) > len(name) for n in names))
     )
 
 
@@ -421,7 +437,9 @@ class EvidencePlanner:
 
         if len(terms) == 1 and chosen and k >= 4 and re.search(r"\([A-Z]{2,8}\)$", terms[0]):
             names = _names(terms[0])
-            seen_sources = {d.metadata.get("source") for d in docs + chosen}
+            # A source already represented by an unrelated passage must
+            # remain searchable. Deduplicate by passage, then diversify by use.
+            seen_sources = {d.metadata.get("source") for d in chosen}
             usages = [
                 d
                 for d in self.passages
@@ -443,6 +461,17 @@ class EvidencePlanner:
                     continue
                 applications.add(kind)
                 seen_sources.add(best.metadata["source"])
+                cid = best.metadata["chunk_id"]
+                if cid in existing:
+                    # Reuse the original candidate in the application slot so
+                    # that generic tail eviction cannot discard it.
+                    if docs and cid == docs[0].metadata["chunk_id"]:
+                        continue
+                    docs = [d for d in docs if d.metadata["chunk_id"] != cid]
+                    trace.setdefault("promoted", []).append(cid)
+                else:
+                    trace["inserted"].append(cid)
+                existing.add(cid)
                 chosen.append(
                     Document(
                         page_content=best.page_content,
@@ -453,7 +482,6 @@ class EvidencePlanner:
                         },
                     )
                 )
-                trace["inserted"].append(best.metadata["chunk_id"])
 
         if len(terms) == 1 and chosen and docs and k >= 4:
             related = _explanatory_neighbor(docs[0], chosen[0], terms[0], self.passages)

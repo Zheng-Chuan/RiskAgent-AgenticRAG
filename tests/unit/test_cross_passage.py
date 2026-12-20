@@ -112,3 +112,41 @@ def test_applicability_requires_both_rows_and_exact_header():
     assert "specify" in exact_answer(question, [table, labels, a])
     answer = exact_answer(question, [table, labels, a, b])
     assert "use row (A)" in answer and "use row (B)" in answer and "specify" not in answer
+
+
+def test_numbered_glossary_restores_child_over_a_parent_index():
+    from riskagent_agenticrag.rag.evidence_plan import EvidencePlanner
+    from riskagent_agenticrag.llm.generate import evidence_windows
+
+    child = doc(
+        "8.4 Trading loss (TL): a measure of portfolio losses\nover a specified period.", "child"
+    )
+    child.metadata["expanded_text"] = "Trading loss: Reporting requirements and procedures"
+    mention = doc("When used for reporting, TL measures are required by management.", "report")
+    result, trace = EvidencePlanner([child, mention]).complete(
+        ["trading loss (TL)"], [child, mention], 4, None
+    )
+    assert trace["refocused"] == ["child"]
+    assert "specified period" in evidence_windows(result)[0][2]
+
+
+def test_formula_can_be_recovered_from_a_source_already_in_the_list():
+    from riskagent_agenticrag.rag.evidence_plan import EvidencePlanner
+
+    unrelated = doc("Preliminary notes", "intro")
+    formula = doc("The formula for the income ratio uses monthly cash flow and taxes.", "formula")
+    definition = doc("Monthly cash flow is the net transaction value for a month.", "terms")
+    definition.metadata.update(
+        source="dictionary", title="monthly cash flow", document_version="v1", content_hash="a"
+    )
+    result, _ = EvidencePlanner([unrelated, formula]).complete(
+        ["monthly cash flow (MCF)"], [unrelated], 5, lambda: [definition]
+    )
+    assert [d.metadata["chunk_id"] for d in result] == ["intro", "terms", "formula"]
+
+
+def test_mandate_retains_implementation_constraints():
+    from riskagent_agenticrag.llm.generate import _exact_concept
+
+    source = "The Local Board sets reporting standards (see policy) subject to approval by members."
+    assert "subject to approval" in _exact_concept("What is the Local Board?", [source])

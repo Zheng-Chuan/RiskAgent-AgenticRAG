@@ -150,3 +150,41 @@ def test_mandate_retains_implementation_constraints():
 
     source = "The Local Board sets reporting standards (see policy) subject to approval by members."
     assert "subject to approval" in _exact_concept("What is the Local Board?", [source])
+
+
+def test_interval_evidence_requires_unambiguous_caption_and_version():
+    from riskagent_agenticrag.tenor_matrix import interval_evidence
+
+    records = [
+        dict(source="rules", page=4, parent_id="leaf", document_version="v1",
+             snapshot_id="cut", evidence_kind=kind, text=text)
+        for kind, text in [
+            ("interval_table", "| 0≤t<2 | 2≤t<∞ |"),
+            ("labelled_rows", "Table 12\nRow Bucket\n1 2\n(A) 0≤t<2 2≤t<∞"),
+            ("row_conditions", "The buckets as set out in Table 12 apply."),
+        ]
+    ]
+    assert interval_evidence(records[::-1]) == records
+    for change in (dict(page=5), dict(document_version="v2"), dict(snapshot_id="wrong"),
+                   dict(parent_id="other"), dict(source="another"),
+                   dict(text="as set out in Table 120")):
+        assert not interval_evidence(records[:2] + [{**records[2], **change}])
+    assert not interval_evidence(records + [records[0]])
+    assert not interval_evidence(records[:2])
+
+
+def test_scoped_input_cites_definition_and_rule_separately():
+    from riskagent_agenticrag.rag.source_answers import scoped_input
+    from riskagent_agenticrag.rag.agentic_primitives import attach_citations_to_each_paragraph
+
+    definition = "Probability of default (PD) is the likelihood of default over a specified horizon."
+    scope = (
+        "Regulatory XYZ must be calculated from losses resulting from default of the counterparty. "
+        "These are sets of inputs: (a) term structure of market-implied probability of default (PD);"
+    )
+    texts = [definition, scope, "Regulatory XYZ is a framework for default of the counterparty."]
+    a = scoped_input("What is probability of default in XYZ?", texts)
+    rows = [dict(source="doc", chunk_id=str(i), text=t) for i,t in enumerate(texts)]
+    linked = attach_citations_to_each_paragraph(a, rows)
+    assert linked.index("chunk_id=0") < linked.index("chunk_id=1")
+    assert "chunk_id=2" not in linked

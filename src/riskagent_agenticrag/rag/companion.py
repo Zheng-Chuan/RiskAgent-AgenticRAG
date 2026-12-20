@@ -226,8 +226,12 @@ class CompanionIndex:
                 continue
             group=[]
             for item,kind in ((tables[0],"interval_table"),(labelled,"labelled_rows"),(conditions[0],"row_conditions")):
+                excerpt = item.page_content
+                if kind == "row_conditions":
+                    # PDF extraction can split a single word inside an applicability clause.
+                    excerpt = re.sub(r"\bmatur ity(?= dimensions?\b)", "maturity", excerpt)
                 group.append(Document(page_content=item.page_content,metadata={
-                    **item.metadata,"evidence_kind":kind,"expanded_text":item.page_content}))
+                    **item.metadata,"evidence_kind":kind,"expanded_text":excerpt}))
             used={doc_key(d) for d in group}
             return (group+[d for d in docs if doc_key(d) not in used])[:k]
         return None

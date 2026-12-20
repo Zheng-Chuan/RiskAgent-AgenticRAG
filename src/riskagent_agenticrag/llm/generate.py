@@ -699,8 +699,16 @@ def generate_answer(
     texts = [text for _, _, text in windows]
     from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input, event_date, sensitivity_use, numbered_definition, explicit_definition
 
+    lookup = texts
+    if "bucket" in question.lower() and "boundar" in question.lower():
+        from riskagent_agenticrag.tenor_matrix import interval_evidence
+
+        # Other retrieved pages can share the same interval but have different
+        # row semantics. Do not join these by label or numeric overlap alone.
+        records = [{**doc.metadata, "text": text} for doc, _, text in windows]
+        lookup = [row["text"] for row in interval_evidence(records)]
     direct = (
-        exact_answer(question, texts)
+        exact_answer(question, lookup)
         or event_date(question, texts)
         or sensitivity_use(question, texts)
         or maturity_weights(question, texts)
@@ -714,23 +722,8 @@ def generate_answer(
         or _near_acronym(question, texts)
     )
     if direct:
-        # A cross-page contrast is safe only with the validated caption and
-        # its actual visible bucket column, never from a numeric match alone.
-        bucket = re.search(r"\bbucket (\d+)\b", question, re.I)
-        if bucket and "reference credit spread vega risk factors" in direct.lower():
-            pair = {doc.metadata["evidence_kind"]: (doc.metadata.get("source"), text)
-                    for doc,_,text in windows if doc.metadata.get("contrast_bucket")==bucket[1]
-                    and doc.metadata.get("evidence_kind") in {"contrast_title","contrast_table"}}
-            if pair.keys()=={"contrast_title","contrast_table"}:
-                source,caption=pair["contrast_title"]
-                table_source,table=pair["contrast_table"]
-                if (source and source==table_source and
-                    "risk weights for reference credit spread delta risk" in " ".join(caption.lower().split())
-                    and re.search(r"\|\s*"+bucket[1]+r"\s*\|",table)):
-                    title=re.search(r"(Risk weights for reference credit spread delta risk) Table (\d+)$",
-                                    " ".join(caption.split()),re.I)
-                    if title:
-                        direct += f"\n\n- Table {title[2]} is titled “{title[1]}”."
+        # The neighbouring table is a boundary for interpreting the rule.
+        # Its caption describes another metric and is not part of the answer.
         _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
         return direct
     context = "\n\n".join(header + text for _, header, text in windows)

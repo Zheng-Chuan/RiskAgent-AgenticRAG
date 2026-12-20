@@ -234,6 +234,20 @@ def _precise_citations(paragraph: str, candidates: list[dict[str, str]]) -> list
             if quote in clean:
                 return [candidate]
 
+    scoped = re.fullmatch(
+        r"- The (.+) is one of the required inputs for regulatory ([A-Z]{2,8}) for the counterparty\.",
+        paragraph,
+    )
+    if scoped:
+        matches = []
+        for candidate in candidates:
+            text = " ".join(body(candidate).split()).replace(" -", "-")
+            if (f"Regulatory {scoped[2]} must be calculated" in text
+                    and "losses resulting from default of the counterparty" in text
+                    and re.search(r"sets of inputs: \([a-z]\) " + re.escape(scoped[1]) + ";", text)):
+                matches.append(candidate)
+        if len(matches) == 1:
+            return matches
     entry = re.fullmatch(r"1\) TLDR\s*- ([A-Z]{3}) \(([^)]+)\): (.+)", paragraph)
     if entry:
         key, name, detail = entry.groups()
@@ -308,17 +322,10 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
         from riskagent_agenticrag.tenor_matrix import scoped_matrix
 
         precise = _precise_citations(p, [c for _, c in scored])
-        caption = re.fullmatch(r"- Table (\d+) is titled “([^”]+)”\.", p)
-        if caption:
-            precise = [c for c in citations if c.get("evidence_kind") == "contrast_title"
-                       and " ".join(c.get("text", "").split()).endswith(
-                           f"{caption[2]} Table {caption[1]}")]
-        if re.search(r"use row \([A-Z]\)",p) and "boundaries:" in p:
-            kinds={"interval_table","labelled_rows","row_conditions"}
-            linked=[c for c in citations if c.get("evidence_kind") in kinds]
-            if ({c["evidence_kind"] for c in linked}==kinds and len(linked)==3 and
-                len({(c.get("source"),c.get("page")) for c in linked})==1):
-                precise=linked
+        if re.search(r"use row \([A-Z]\)",p) and "buckets" in p:
+            from riskagent_agenticrag.tenor_matrix import interval_evidence
+
+            precise = interval_evidence(citations)
         if precise:
             top = precise
         elif "correlation between" in p.lower():
@@ -367,6 +374,10 @@ def build_evidence_set_from_docs(
             item["tool_name"] = str(doc.metadata.get("tool_name"))
         if doc.metadata.get("evidence_kind"):
             item["evidence_kind"] = str(doc.metadata.get("evidence_kind"))
+        if doc.metadata.get("evidence_kind") in {"interval_table", "labelled_rows", "row_conditions"}:
+            for name in ("parent_id", "document_version", "snapshot_id"):
+                if doc.metadata.get(name) is not None:
+                    item[name] = doc.metadata[name]
         if doc.metadata.get("numeric_payload") is not None:
             item["numeric_payload"] = doc.metadata.get("numeric_payload")
         if doc.metadata.get("section_path"):

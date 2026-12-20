@@ -77,10 +77,31 @@ def _direct_weight(q: str, texts: list[str]) -> str | None:
             }
             section = f" under section {next(iter(headings))}" if len(headings) == 1 else ""
             if section and any("risk weights for reference credit spread volatilities" in " ".join(t.lower().split()) for t in texts):
-                return (f"1) TLDR\n- For reference credit spread vega risk factors{section}, "
+                return (f"1) TLDR\n- For reference credit spread vega risk factors for a given bucket{section}, "
                         f"risk weights for reference credit spread volatilities are set to {value}%.")
             return f"1) TLDR\n- The reference credit spread vega risk weight for a given bucket{section} is {value}%."
     return None
+
+
+def interval_evidence(items: list[dict]) -> list[dict]:
+    """Pair the physical table, typed row legend and applicability by version and caption."""
+    roles = ("interval_table", "labelled_rows", "row_conditions")
+    linked = [x for x in items if x.get("evidence_kind") in roles]
+    by_role = {x["evidence_kind"]: x for x in linked}
+    if len(linked) != 3 or set(by_role) != set(roles):
+        return []
+    keys = ("source", "page", "parent_id", "document_version", "snapshot_id")
+    origin = tuple(by_role["interval_table"].get(k) for k in keys)
+    if not origin[0] or origin[1] is None or not origin[2]:
+        return []
+    if any(tuple(x.get(k) for k in keys) != origin for x in linked):
+        return []
+    labels = by_role["labelled_rows"].get("text", "")
+    rules = by_role["row_conditions"].get("text", "")
+    captions = re.findall(r"\bTable (\d+)\s+Row Bucket\b", labels)
+    if len(captions) != 1 or re.findall(r"as set out in Table (\d+)\b", rules) != captions:
+        return []
+    return [by_role[k] for k in roles]
 
 
 def _bucket_variants(q: str, texts: list[str]) -> str | None:
@@ -144,7 +165,8 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                                 if applicable:
                                     clause = next(iter(conditions[row[1]]))
                                     return (
-                                        f"For {clause}, use row {row} (t measured in years). "
+                                        f"For {clause} (t, where t is measured in years), "
+                                        f"use row {row}. "
                                         f"Row {row} has {count} buckets with boundaries: {values}."
                                     )
                                 return (f"Row {row} has {count} buckets (columns 1 to {count}). "

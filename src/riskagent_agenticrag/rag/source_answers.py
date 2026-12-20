@@ -118,9 +118,12 @@ def scoped_input(question: str, texts: list[str]) -> str | None:
     if scoped and "probability of default (pd)" in entry.lower():
         if len(scoped) != 1 or "losses resulting from default of the counterparty" not in scoped[0]:
             return None
+        # Start with the definition and keep the regulatory input separate.
+        # Avoid inferring that market calibration is part of the term's meaning.
         answer = (
-            f"1) TLDR\n- Regulatory {q[2]} uses the {entry} for the counterparty."
-            f"\n\n- {definition}"
+            f"1) TLDR\n- {definition}"
+            f"\n\n- The {entry} is one of the required inputs for regulatory {q[2]} "
+            "for the counterparty."
         )
         rule = re.search(
             r"The term structure of market-implied PD must be estimated from credit spreads "

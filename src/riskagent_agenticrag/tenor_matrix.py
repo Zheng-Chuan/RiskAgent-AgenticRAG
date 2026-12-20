@@ -114,14 +114,28 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                             if cells in variants:
                                 labels.setdefault(cells, set()).add(match[1])
 
-                def label(cells):
+                def describe(cells):
                     names = labels.get(cells, set())
-                    return f"Row ({next(iter(names))}) has " if len(names) == 1 else ""
+                    row=f"({next(iter(names))})" if len(names)==1 else ""
+                    count=len(cells)
+                    values=" ".join(cells)
+                    if row:
+                        for text in texts:
+                            compact=" ".join(text.split())
+                            numbered=re.search(r"Row Bucket ((?:\d+ )+)\([A-Z]\)",compact)
+                            if not numbered or f"{row} {values}" not in compact:
+                                continue
+                            indices=numbered[1].split()
+                            if len(indices)>=count and indices==list(map(str,range(1,len(indices)+1))):
+                                return (f"Row {row} has {count} buckets (columns 1 to {count}). "
+                                        f"Row {row} boundaries: {', '.join(cells)}.")
+                    prefix=f"Row {row} has " if row else ""
+                    return f"{prefix}{count} buckets: {values}."
 
                 return (
                     f"1) TLDR\n- Please specify which bucket row starting at {interval[0]} applies.\n"
                     + "\n".join(
-                        f"- {label(cells)}{len(cells)} buckets: {' '.join(cells)}."
+                        f"- {describe(cells)}"
                         for cells in sorted(variants, key=len, reverse=True)
                     )
                 )

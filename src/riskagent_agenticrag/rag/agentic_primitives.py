@@ -299,6 +299,10 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
         from riskagent_agenticrag.tenor_matrix import scoped_matrix
 
         precise = _precise_citations(p, [c for _, c in scored])
+        if "table listing bucket" in p.lower() and "delta risk" in p.lower():
+            contrast = [c for c in citations if c.get("evidence_kind") in {"contrast_title","contrast_table"}]
+            if len(contrast)==2 and contrast[0].get("source")==contrast[1].get("source"):
+                precise=contrast
         if precise:
             top = precise
         elif "correlation between" in p.lower():

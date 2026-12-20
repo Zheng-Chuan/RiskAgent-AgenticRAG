@@ -679,10 +679,12 @@ def generate_answer(
     """统一入口: question + docs -> answer 字符串."""
     windows = evidence_windows(docs)
     texts = [text for _, _, text in windows]
-    from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input
+    from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input, event_date, sensitivity_use
 
     direct = (
         exact_answer(question, texts)
+        or event_date(question, texts)
+        or sensitivity_use(question, texts)
         or maturity_weights(question, texts)
         or eligibility_test(question, texts)
         or scoped_input(question, texts)
@@ -692,6 +694,21 @@ def generate_answer(
         or _near_acronym(question, texts)
     )
     if direct:
+        # A cross-page contrast is safe only with the validated caption and
+        # its actual visible bucket column, never from a numeric match alone.
+        bucket = re.search(r"\bbucket (\d+)\b", question, re.I)
+        if bucket and "reference credit spread vega risk factors" in direct.lower():
+            pair = {doc.metadata["evidence_kind"]: (doc.metadata.get("source"), text)
+                    for doc,_,text in windows if doc.metadata.get("contrast_bucket")==bucket[1]
+                    and doc.metadata.get("evidence_kind") in {"contrast_title","contrast_table"}}
+            if pair.keys()=={"contrast_title","contrast_table"}:
+                source,caption=pair["contrast_title"]
+                table_source,table=pair["contrast_table"]
+                if (source and source==table_source and
+                    "risk weights for reference credit spread delta risk" in " ".join(caption.lower().split())
+                    and re.search(r"\|\s*"+bucket[1]+r"\s*\|",table)):
+                    direct += (f"\n\n- The table listing bucket {bucket[1]} gives risk weights for reference credit "
+                               "spread delta risk, not a separate vega weight.")
         _set_last_token_usage({"prompt_tokens": 0, "completion_tokens": 0})
         return direct
     context = "\n\n".join(header + text for _, header, text in windows)

@@ -1,0 +1,76 @@
+from langchain_core.documents import Document
+from riskagent_agenticrag.rag.companion import CompanionIndex
+from riskagent_agenticrag.rag.evidence_plan import _explanatory_neighbor
+from riskagent_agenticrag.rag.source_answers import event_date, sensitivity_use
+from riskagent_agenticrag.tenor_matrix import exact_answer
+
+
+def doc(text, key, **meta):
+    return Document(
+        page_content=text,
+        metadata={"source": "manual", "chunk_id": key, "parent_id": "chapter", **meta},
+    )
+
+
+def test_date_requires_unique_matching_milestone():
+    q = "When was FMA finalized?"
+    sentence = "Financial Market Act (FMA) is a new framework. Finalised in March 2015. Revised in May 2018."
+    assert "March 2015" in event_date(q, [sentence])
+    assert not event_date(q, [sentence.replace("FMA", "ABC")])
+    assert not event_date(q, [sentence, "FMA was finalized in July 2016."])
+
+
+def test_glossary_requires_definition_and_use():
+    q = "What is Beta and when is it relevant?"
+    glossary = "- Beta: sensitivity to volatility."
+    example = "Beta, b, is defined as the change in the market value of the option X as a result of a small amount of change to the implied volatility."
+    assert not sensitivity_use(q, [glossary])
+    assert "option" in sensitivity_use(q, [glossary, example])
+    assert not sensitivity_use(q, [glossary, example.replace("Beta", "Gamma")])
+
+
+def test_cross_document_expansion_is_bound_to_parent_and_acronym():
+    anchor = doc("More details", "a")
+    official = doc(
+        "The InvAC (Investment Asset Cost) is the annual rate on a trading portfolio.", "b"
+    )
+    adjacent = doc("The investment rate on a trading portfolio includes dividends.", "c")
+    assert _explanatory_neighbor(anchor, official, "InvAC", [adjacent]) == adjacent
+    assert not _explanatory_neighbor(anchor, official, "InAC", [adjacent])
+    adjacent.metadata["parent_id"] = "other"
+    assert not _explanatory_neighbor(anchor, official, "InvAC", [adjacent])
+
+
+def test_cross_page_weight_verifies_unique_header_and_version():
+    q = "What risk weight applies to reference credit spread vega in bucket 5?"
+    overlap = "the proportional shift to all reference names"
+    lead = doc(
+        "Bucket 4 5 6\n12.34 Reference credit spread vega risk factors for a given bucket "
+        + overlap,
+        "a",
+        page=4,
+        chunk_index=1,
+    )
+    following = doc(
+        overlap + " Risk weights for reference credit spread volatilities are set to 80%.",
+        "b",
+        page=4,
+        chunk_index=2,
+    )
+    table = doc("| 4 | 5 | 6 |\n| 1% | 2% | 3% |", "c", page=4, chunk_type="table")
+    title = doc("Risk weights for reference credit spread delta risk Table 2", "d", page=3)
+
+    def result():
+        return CompanionIndex([lead, following, table, title]).include(q, [lead], 4)
+
+    assert len(result()) == 4
+    title.metadata["document_version"] = "future"
+    assert len(result()) < 4
+
+
+def test_column_range_only_with_verified_header():
+    q = "Liquidity horizon bucket boundaries beginning 0<=t<2?"
+    rows = ["|0≤t<2|2≤t<3|3≤t<∞|", "|0≤t<2|2≤t<∞|"]
+    source = "Row Bucket\n1 2 3\n(X) 0≤t<2 2≤t<3 3≤t<∞"
+    assert "columns 1 to 3" in exact_answer(q, rows + [source])
+    assert "columns" not in exact_answer(q, rows + [source.replace("1 2 3", "1 3 4")])

@@ -112,4 +112,60 @@ def scoped_input(question: str, texts: list[str]) -> str | None:
     definition = definitions.pop()
     if definition.split(") is ")[0].casefold() not in entry.casefold():
         return None
-    return f"1) TLDR\n- {definition}\n\n- The calculation of {q[2]} requires the {entry}."
+    summary = re.sub(r" is a [a-z]+ term describing the ", " is the ", definition)
+    return f"1) TLDR\n- The calculation of {q[2]} requires the {entry}.\n\n- {summary}"
+
+
+def event_date(question: str, texts: list[str]) -> str | None:
+    """Distinguish finalisation from a later revision in the same history."""
+    m = re.fullmatch(r"(?i:when was) ([A-Z]{2,9}) (?i:finali[zs]ed)[?.]?", question.strip())
+    if not m:
+        return None
+    name = m[1]
+    period = r"(?:January|February|March|April|May|June|July|August|September|October|November|December) (?:19|20)\d\d"
+    dates = set()
+    for text in texts:
+        body = " ".join(text.split())
+        dates.update(re.findall(r"\b" + name + r" was finali[zs]ed in (" + period + r")\b", body))
+        dates.update(
+            re.findall(
+                r"\(" + name + r"\) is [^.]{5,270}\. Finali[zs]ed in (" + period + r")\b", body
+            )
+        )
+    if len(dates) != 1:
+        return None
+    return f"1) TLDR\n- {name} was finalised in {dates.pop()}."
+
+
+def sensitivity_use(question: str, texts: list[str]) -> str | None:
+    """Require both a sensitivity glossary and an option-level operational definition."""
+    m = re.fullmatch(
+        r"What is ([A-Za-z]+) and when is it (?:important|relevant)[?.]?", question.strip(), re.I
+    )
+    if not m:
+        return None
+    subject = m[1]
+    factors = {
+        factor.lower()
+        for text in texts
+        for factor in re.findall(
+            r"(?im)^\s*[-*]\s+" + re.escape(subject) + r": sensitivity to ([a-z]+)\.\s*$", text
+        )
+    }
+    if len(factors) != 1:
+        return None
+    factor = factors.pop()
+    pattern = (
+        r"\b"
+        + re.escape(subject)
+        + r", [^;]{1,60} is defined as the change in the market value of the option "
+        r"[^;]{0,35}as a result of a small amount of change to the (implied "
+        + re.escape(factor)
+        + r")\b"
+    )
+    if not any(re.search(pattern, " ".join(text.split()), re.I) for text in texts):
+        return None
+    return (
+        f"1) TLDR\n- {subject} is sensitivity to {factor}.\n"
+        f"- For an option, {subject} measures the change in its market value for a small change in implied {factor}."
+    )

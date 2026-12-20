@@ -197,6 +197,64 @@ def _related_glossary(anchor: Document, passages: list[Document], subject: str) 
     return continuation[0] if len(continuation) == 1 else None
 
 
+def _concept_words(text: str) -> set[str]:
+    """Shared stems for spelling variants, including collateralised/collateralized."""
+    return {
+        re.sub(r"(?:i[sz](?:ed|ation)|s)$", "", w)
+        for w in re.findall(r"[a-z]{4,}", text.lower())
+        if w
+        not in {
+            "this",
+            "that",
+            "from",
+            "their",
+            "which",
+            "based",
+            "adjustment",
+            "valuation",
+            "these",
+            "with",
+            "they",
+            "under",
+            "also",
+            "such",
+            "more",
+            "than",
+            "have",
+            "when",
+        }
+    }
+
+
+def _explanatory_neighbor(
+    anchor: Document, definition: Document, subject: str, passages: list[Document]
+) -> Document | None:
+    """Search the anchored chapter using a validated long form, not a fuzzy acronym."""
+    meta = anchor.metadata
+    if not meta.get("parent_id") or not re.fullmatch(r"[A-Z][A-Za-z]{2,8}", subject):
+        return None
+    body = " ".join(definition.page_content.split())
+    label = re.search(
+        r"\b" + re.escape(subject) + r" \(([A-Z][a-z]+(?: [A-Z][a-z]+){1,5})\) is ", body
+    )
+    if not label:
+        return None
+    heads = _concept_words(label[1])
+    words = _concept_words(body)
+    candidates = []
+    for doc in passages:
+        if not all(
+            meta.get(key) == doc.metadata.get(key)
+            for key in ("source", "parent_id", "document_version", "snapshot_id")
+        ):
+            continue
+        content = _concept_words(doc.page_content[:900])
+        if not heads & content or len(content & words) < 3 or "ISBN" in doc.page_content:
+            continue
+        candidates.append((len(heads & content), len(words & content) / max(1, len(content)), doc))
+    return max(candidates, key=lambda item: item[:2])[2] if candidates else None
+
+
 class EvidencePlanner:
     def __init__(self, docs: list[Document]):
         self.passages = [
@@ -364,8 +422,22 @@ class EvidencePlanner:
                 for d in self.passages
                 if d.metadata["source"] not in seen_sources and _application(d, names)
             ]
-            if usages:
-                best = min(usages, key=lambda d: (-_application(d, names), len(d.page_content)))
+            # Distinguish a parameter used in a formula from the same
+            # parameter adjusted for a scenario. Keep distinct use cases.
+            usages.sort(key=lambda d: (-_application(d, names), len(d.page_content)))
+            applications = set()
+            for best in usages:
+                if len(chosen) >= k - 2:
+                    break
+                kind = (
+                    "formula"
+                    if re.search(r"\b(?:formula|equation|inputs)\b", best.page_content, re.I)
+                    else "application"
+                )
+                if kind in applications or best.metadata["source"] in seen_sources:
+                    continue
+                applications.add(kind)
+                seen_sources.add(best.metadata["source"])
                 chosen.append(
                     Document(
                         page_content=best.page_content,
@@ -377,6 +449,22 @@ class EvidencePlanner:
                     )
                 )
                 trace["inserted"].append(best.metadata["chunk_id"])
+
+        if len(terms) == 1 and chosen and docs and k >= 4:
+            related = _explanatory_neighbor(docs[0], chosen[0], terms[0], self.passages)
+            if related and related.metadata["chunk_id"] not in existing and len(chosen) < k - 2:
+                chosen.append(
+                    Document(
+                        page_content=related.page_content,
+                        metadata={
+                            **related.metadata,
+                            "evidence_origin": "expanded_concept",
+                            "evidence_subject": terms[0],
+                        },
+                    )
+                )
+                trace["inserted"].append(related.metadata["chunk_id"])
+                existing.add(related.metadata["chunk_id"])
 
         if sibling and sibling.metadata["chunk_id"] not in existing and k >= 4:
             chosen.append(

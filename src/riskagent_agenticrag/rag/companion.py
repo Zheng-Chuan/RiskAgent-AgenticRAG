@@ -159,9 +159,59 @@ class CompanionIndex:
                 return siblings[0], "adjacent_weight_rule"
         return None
 
+    def _metric_boundary(self,question:str,docs:list[Document],k:int) -> list[Document] | None:
+        """Keep the preceding table and its title together to distinguish adjacent metrics."""
+        requested=re.search(r"\bbucket (\d+)\b",question,re.I)
+        if not requested or k<4 or not re.search(r"\bweight\b",question,re.I):
+            return None
+        continuation=self._weight_rule(question,docs[:k])
+        if not continuation:
+            return None
+        continuation,_=continuation
+        meta=continuation.metadata
+        page=meta.get("page")
+        source=meta["source"]
+        if type(page) is not int or not meta.get("parent_id"):
+            return None
+        def same(d):
+            return all(meta.get(key)==d.metadata.get(key) for key in ("source","document_version","snapshot_id"))
+        lead=[d for d in docs[:k] if same(d) and d.metadata.get("parent_id")==meta["parent_id"]
+              and re.search(r"(?im)^\s*\d+\.\d+\s+reference credit spread vega risk",d.page_content)]
+        if len(lead)!=1:
+            return None
+        metric=lead[0]
+        section=re.search(r"(?im)^\s*\d+\.\d+\s+reference credit spread vega risk",metric.page_content)
+        before=metric.page_content[:section.start()]
+        if not re.search(r"\bbucket\b",before,re.I) or not re.search(r"(?<![.\d])"+requested[1]+r"(?![.%\d])",before):
+            return None
+        titles=[d for d,body,_ in self.passages if same(d) and d.metadata.get("page")==page-1
+                and re.search(r"risk weights for reference credit spread delta risk table \d+$",body)]
+        tables=[d for d,_ in self.tables.get((source,page),[]) if same(d)
+                and d.metadata.get("parent_id")==meta["parent_id"]
+                and re.search(r"\|\s*"+requested[1]+r"\s*\|",d.page_content)]
+        if len(titles)!=1 or len(tables)!=1:
+            return None
+        table=tables[0]
+        # Confirm the column is from this page, not another table with the same ordinal.
+        header_numbers=re.findall(r"\b\d+\b",table.page_content.splitlines()[0])
+        if len(header_numbers)<2 or " ".join(header_numbers) not in " ".join(before.split()):
+            return None
+        title=titles[0]
+        context = [metric,continuation]
+        for role,doc in (("contrast_title",title),("contrast_table",table)):
+            context.append(Document(page_content=doc.page_content,metadata={
+                **doc.metadata,"evidence_kind":role,"contrast_bucket":requested[1],
+                "expanded_text":doc.page_content}))
+
+        keys={doc_key(d) for d in context}
+        return (context+[d for d in docs if doc_key(d) not in keys])[:k]
+
     def include(self, question: str, docs: list[Document], k: int) -> list[Document]:
         if k < 2 or not docs:
             return docs
+        boundary = self._metric_boundary(question, docs, k)
+        if boundary:
+            return boundary
         # The replaceable slot must not change its own eligibility on a replay.
         # This also survives projections dropping indexing_sources on a full top-k.
         anchors = docs[: k - 1]

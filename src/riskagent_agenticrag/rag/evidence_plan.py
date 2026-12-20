@@ -139,13 +139,62 @@ def _contrast(doc: Document, terms: list[str]) -> int:
     return 0
 
 
-def _application(d: Document, names: set[str]) -> bool:
+def _application(d: Document, names: set[str]) -> int:
     """Locate an independent prose description of where a defined parameter enters a calculation."""
     text = _normalize(d.page_content[:900])
-    return bool(
-        re.search(r"\b(?:formula|calculation|equation|computed|calculated)\b", text)
-        and any(" " in n and re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text) for n in names)
-    )
+    if not re.search(r"\b(?:formula|calculation|equation|computed|calculated|used for)\b", text):
+        return 0
+    # Regulatory PDFs often append a footnote number directly to a noun.
+    for n in sorted(names, key=len, reverse=True):
+        if " " not in n:
+            continue
+        if re.search(r"(?<!\w)" + re.escape(n) + r"\d{0,2}\s*\([a-z]{2,8}\)", text):
+            return 2
+        if re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text):
+            return 1
+    return 0
+
+
+def _related_glossary(anchor: Document, passages: list[Document], subject: str) -> Document | None:
+    """Find the immediate continuation of a glossary, keeping similar entries distinct."""
+    if not re.fullmatch(r"[A-Z]{3,7}", subject):
+        return None
+    meta = anchor.metadata
+    if not meta.get("parent_id") or not meta.get("source"):
+        return None
+    pattern = r"\b" + subject + r"\s*,\s*([A-Z][a-z]+(?: [A-Z][a-z]+){2,5})[:,]"
+    hit = re.search(pattern, " ".join(anchor.page_content.split()))
+    if not hit:
+        return None
+    candidates = [
+        d
+        for d in passages
+        if all(
+            d.metadata.get(k) == meta.get(k)
+            for k in ("source", "parent_id", "document_version", "snapshot_id")
+        )
+    ]
+    exact = [
+        d
+        for d in candidates
+        if d.metadata["chunk_id"] == meta.get("chunk_id") and d.page_content == anchor.page_content
+    ]
+    if len(exact) != 1 or type(pos := exact[0].metadata.get("chunk_index")) is not int:
+        return None
+    family = " ".join(hit[1].split()[-2:])
+    # Require a substantive connection beyond the shared suffix.
+    qualifier = hit[1].split()[0].lower()
+    continuation = [
+        d
+        for d in candidates
+        if d.metadata.get("chunk_index") == pos + 1
+        and re.search(r"\b" + re.escape(qualifier) + r"\b", d.page_content, re.I)
+        and re.match(
+            r"[A-Z]{2,7}\s*,\s*[A-Z][a-z]+ " + re.escape(family) + r"[:,]",
+            " ".join(d.page_content.split()),
+        )
+    ]
+    return continuation[0] if len(continuation) == 1 else None
 
 
 class EvidencePlanner:
@@ -173,7 +222,12 @@ class EvidencePlanner:
         }
         if len(terms) == 2 and not any(_contrast(d, terms) for d in docs):
             needed = terms.copy()
-        if not needed or k < 2:
+        sibling = (
+            _related_glossary(docs[0], self.passages, terms[0])
+            if docs and len(terms) == 1
+            else None
+        )
+        if (not needed and not sibling) or k < 2:
             return docs, trace
         catalog = provider() if provider else []
         if provider:
@@ -311,7 +365,7 @@ class EvidencePlanner:
                 if d.metadata["source"] not in seen_sources and _application(d, names)
             ]
             if usages:
-                best = min(usages, key=lambda d: len(d.page_content))
+                best = min(usages, key=lambda d: (-_application(d, names), len(d.page_content)))
                 chosen.append(
                     Document(
                         page_content=best.page_content,
@@ -323,6 +377,36 @@ class EvidencePlanner:
                     )
                 )
                 trace["inserted"].append(best.metadata["chunk_id"])
+
+        if sibling and sibling.metadata["chunk_id"] not in existing and k >= 4:
+            chosen.append(
+                Document(
+                    page_content=sibling.page_content,
+                    metadata={**sibling.metadata, "evidence_origin": "glossary_continuation"},
+                )
+            )
+            trace["inserted"].append(sibling.metadata["chunk_id"])
+
+        # Pair an eligibility outcome with the criterion referenced by that outcome.
+        if len(terms) == 1 and terms[0].casefold().endswith(" eligibility") and k >= 4:
+            term = terms[0]
+            rule = re.compile(
+                r"\b" + re.escape(term) + r" t\s*est \([A-Z]{2,8}\)\. This test requires ", re.I
+            )
+            pool = [d for d in self.passages if rule.search(" ".join(d.page_content[:900].split()))]
+            if len(pool) == 1 and pool[0].metadata["chunk_id"] not in existing:
+                criterion = pool[0]
+                chosen.append(
+                    Document(
+                        page_content=criterion.page_content,
+                        metadata={
+                            **criterion.metadata,
+                            "evidence_origin": "criterion",
+                            "evidence_subject": term,
+                        },
+                    )
+                )
+                trace["inserted"].append(criterion.metadata["chunk_id"])
 
         # Preserve rank 1. Evict redundant references before sole mentions or
         # unique source companions. Never let a bibliography displace evidence.

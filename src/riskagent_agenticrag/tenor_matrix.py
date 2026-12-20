@@ -76,6 +76,9 @@ def _direct_weight(q: str, texts: list[str]) -> str | None:
                 )
             }
             section = f" under section {next(iter(headings))}" if len(headings) == 1 else ""
+            if section and any("risk weights for reference credit spread volatilities" in " ".join(t.lower().split()) for t in texts):
+                return (f"1) TLDR\n- For reference credit spread vega risk factors{section}, "
+                        f"risk weights for reference credit spread volatilities are set to {value}%.")
             return f"1) TLDR\n- The reference credit spread vega risk weight for a given bucket{section} is {value}%."
     return None
 
@@ -116,9 +119,9 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                     return f"Row ({next(iter(names))}) has " if len(names) == 1 else ""
 
                 return (
-                    "1) TLDR\n- The opening interval matches multiple bucket rows. Please specify the applicable row.\n"
+                    f"1) TLDR\n- Please specify which bucket row starting at {interval[0]} applies.\n"
                     + "\n".join(
-                        f"- {label(cells)}{len(cells)} buckets. Boundaries in order: {' | '.join(cells)}."
+                        f"- {label(cells)}{len(cells)} buckets: {' '.join(cells)}."
                         for cells in sorted(variants, key=len, reverse=True)
                     )
                 )

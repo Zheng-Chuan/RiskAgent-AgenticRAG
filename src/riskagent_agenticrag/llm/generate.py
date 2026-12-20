@@ -623,7 +623,7 @@ def _versioned_term(question: str, texts: list[str]) -> str | None:
     if not expansion:
         return None
     label=expansion[1].strip().removeprefix("The ")
-    return f"1) TLDR\n- {match[1]} refers to the {label}. {sentence}"
+    return f"1) TLDR\n- {label} ({match[1]}). {sentence}"
 
 
 def _exact_concept(question: str, texts:list[str]) -> str | None:
@@ -679,8 +679,13 @@ def generate_answer(
     """统一入口: question + docs -> answer 字符串."""
     windows = evidence_windows(docs)
     texts = [text for _, _, text in windows]
+    from riskagent_agenticrag.rag.source_answers import eligibility_test, maturity_weights, scoped_input
+
     direct = (
         exact_answer(question, texts)
+        or maturity_weights(question, texts)
+        or eligibility_test(question, texts)
+        or scoped_input(question, texts)
         or _glossary_definition(question, texts)
         or _versioned_term(question, texts)
         or _exact_concept(question,texts)

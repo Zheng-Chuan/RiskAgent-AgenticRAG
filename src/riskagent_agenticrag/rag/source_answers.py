@@ -82,7 +82,7 @@ def eligibility_test(question: str, texts: list[str]) -> str | None:
     return f"1) TLDR\n- The {subject} requires {rule}\n\n- {consequences.pop()}"
 
 
-def scoped_input(question: str, texts: list[str]) -> str | None:
+def scoped_input(question: str, texts: list[str], *, include_estimation: bool = True) -> str | None:
     """Pair a concept definition with the requested calculation's explicit input list."""
     from riskagent_agenticrag.rag.evidence_plan import _names
 
@@ -131,7 +131,7 @@ def scoped_input(question: str, texts: list[str]) -> str | None:
             r"\(ie illiquid counterparties\), the market-implied PD must be estimated from proxy credit spreads\b",
             scoped[0],
         )
-        if rule and entry.lower().startswith("term structure of market-implied"):
+        if include_estimation and rule and entry.lower().startswith("term structure of market-implied"):
             answer += "\n\n- " + rule[0] + "."
         return answer
     return f"1) TLDR\n- The calculation of {q[2]} requires the {entry}.\n\n- {definition}"

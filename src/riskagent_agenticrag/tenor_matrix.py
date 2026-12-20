@@ -77,6 +77,27 @@ def _direct_weight(q: str, texts: list[str]) -> str | None:
             }
             section = f" under section {next(iter(headings))}" if len(headings) == 1 else ""
             if section and any("risk weights for reference credit spread volatilities" in " ".join(t.lower().split()) for t in texts):
+                buckets = re.findall(r"\bbucket (\d+)\b", q, re.I)
+                if len(buckets) == 1:
+                    # Do not assert a nonexistent bucket from a number occurring
+                    # in an assignment, formula or percentage. Validate its
+                    # ordinal in a strictly ordered, all-integer header row.
+                    headers = []
+                    for line in (row for t in texts for row in t.splitlines() if "|" in row):
+                        values = [c.strip() for c in line.split("|") if c.strip()]
+                        if len(values) < 2 or not all(re.fullmatch(r"[1-9]\d{0,3}", v) for v in values):
+                            continue
+                        if all(int(b) == int(a) + 1 for a, b in zip(values, values[1:])):
+                            headers.append(values)
+                    if sum(buckets[0] in line for line in headers) != 1:
+                        return None
+                    # The user supplies the bucket identifier. The rate must come
+                    # from a general rule in the vega section, never a delta cell.
+                    if any(re.search(r"\b(?:except|unless|excluding|override|instead)\b", t, re.I)
+                           for t in texts if "reference credit spread volatilities" in t.lower()):
+                        return None
+                    return (f"1) TLDR\n- For bucket {buckets[0]}, the reference credit spread vega risk "
+                            f"weight is {value}%{section}, which sets the weight for a given bucket.")
                 return (f"1) TLDR\n- For reference credit spread vega risk factors for a given bucket{section}, "
                         f"risk weights for reference credit spread volatilities are set to {value}%.")
             return f"1) TLDR\n- The reference credit spread vega risk weight for a given bucket{section} is {value}%."
@@ -165,9 +186,8 @@ def _bucket_variants(q: str, texts: list[str]) -> str | None:
                                 if applicable:
                                     clause = next(iter(conditions[row[1]]))
                                     return (
-                                        f"For {clause} (t, where t is measured in years), "
-                                        f"use row {row}. "
-                                        f"Row {row} has {count} buckets with boundaries: {values}."
+                                        f"For {clause}, use row {row} with {count} buckets "
+                                        f"(t in years): {values}."
                                     )
                                 return (f"Row {row} has {count} buckets (columns 1 to {count}). "
                                         f"Row {row} boundaries: {', '.join(cells)}.")

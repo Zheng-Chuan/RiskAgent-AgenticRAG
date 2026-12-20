@@ -188,3 +188,32 @@ def test_scoped_input_cites_definition_and_rule_separately():
     linked = attach_citations_to_each_paragraph(a, rows)
     assert linked.index("chunk_id=0") < linked.index("chunk_id=1")
     assert "chunk_id=2" not in linked
+
+
+def test_general_weight_names_user_bucket_and_rejects_exception():
+    heading = "21.12 Reference credit spread vega risk factors for a given bucket"
+    scope = "Risk weights for reference credit spread volatilities RW k are set to 81%."
+    q = "What risk weight applies to reference credit spread vega in bucket 6?"
+    unrelated = "Risk weights for reference credit spread delta risk Table 3\n|6|7|\n|4%|5%|"
+    statement = exact_answer(q, [heading + " " + scope, unrelated])
+    assert "bucket 6" in statement and "81%" in statement and "4%" not in statement
+    assert not exact_answer(q, [heading + " " + scope + " Except for bond exposures.", unrelated])
+    assert not exact_answer(q, [heading + " " + scope, unrelated.replace("|6|7|", "|7|8|")])
+    assert not exact_answer(q, [heading + " " + scope, unrelated, unrelated])
+
+
+def test_definition_scope_keeps_counterparty_and_leaves_out_optional_method():
+    from riskagent_agenticrag.rag.source_answers import scoped_input
+
+    materials = [
+        "Probability of default (PD) is the likelihood of a default over a given time horizon.",
+        "Regulatory ABC must be calculated for losses resulting from default of the counterparty. "
+        "These are sets of inputs: (a) term structure of market-implied probability of default (PD); "
+        "The term structure of market-implied PD must be estimated from credit spreads observed in the markets. "
+        "For counterparties whose credit is not actively traded (ie illiquid counterparties), "
+        "the market-implied PD must be estimated from proxy credit spreads.",
+    ]
+    q = "What is probability of default in ABC?"
+    direct = scoped_input(q, materials, include_estimation=False)
+    assert "counterparty" in direct and "market-implied" in direct
+    assert "proxy" not in direct and "proxy" in scoped_input(q, materials)

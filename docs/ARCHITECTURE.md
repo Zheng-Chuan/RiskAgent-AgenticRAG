@@ -188,3 +188,9 @@ START
   - 命名空间 `risk-rag`，`30-app.yaml` 采用 `Recreate` 策略匹配单写者 Milvus Lite PVC（`riskagent-data-pvc`, `2Gi`）。
   - `initContainer`（`bootstrap-milvus-index`）校验 `/app/.milvus/index_manifest.json` 指纹 `dfa5bb83e2671c5b47b9f0c3b766b32e7fbadbb0`，缺失时从 GitHub Release 下载 `milvus-bailian.tar.gz` 并校验 SHA256。
   - 配合 `20-redis.yaml` 提供响应缓存，`40-ingress.yaml` 通过 Traefik 中间件处理 `/rag` 到 `/` 的前缀剥离与重定向；`01-configmap.yaml` 配置 `RISKAGENT_MAX_PER_SOURCE="3"`、`RISKAGENT_MAX_PER_SECTION="2"`、`RISKAGENT_SKIP_FANOUT_FOR_MODERATE="false"`、`RISKAGENT_FAST_SYNTHESIS_FOR_NON_COMPLEX="true"` 与 `RISKAGENT_USE_LLM_CHUNKING="false"`。
+
+## 受限原文引用
+
+`rag.reviewed_sources` 为已复核的 PDF 片段提供独立读取入口。服务从可信发布作业接收 `Release`，固定来源、发布者、版本、文件 SHA-256 和复核编号。读取时使用已认证的服务身份，核对当前授权和每段原文。字符范围使用原页文本，保留原始空白。切片 ID 包含版本、物理页和字符区间。
+
+`exact_reviewed_answer` 只处理单一片段可确定回答的问题，沿用数字证据门禁，发送前再次解析当前版本。撤回、修订、恢复产生新版本，旧引用均需重新获取。无法确定时返回 `None`，不回退到旧索引。此入口不负责选择权威来源或审核修订稿，尚未切换默认检索链路。

@@ -657,6 +657,17 @@ def generate_answer(
         f"Question: {question}\n\n"
         f"<untrusted_context>\n{context}\n</untrusted_context>\n"
     )
+    from riskagent_agenticrag.rag.evidence_plan import plan
+
+    subjects = plan(question)
+    if subjects:
+        system_prompt += (
+            "\nInterpret a conceptual question as asking for a definition, not a numerical estimate. "
+            "Use sourced descriptions of what a concept does or measures. A mention in a formula alone is insufficient. "
+            "For a comparison define BOTH sides from the contexts before describing a supported distinction. "
+            "Keep the requested scope, dates and units. Do not substitute similarly named terms. "
+            "Avoid inline source numbers because the system attaches citations."
+        )
     prev_sys = getattr(_system_prompt_local, "value", None)
     _system_prompt_local.value = system_prompt
     try:

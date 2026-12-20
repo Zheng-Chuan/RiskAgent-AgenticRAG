@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -58,6 +59,10 @@ def _numeric_supported(*, value: float, candidates: list[float], tolerance: floa
 
 
 def _compute_numeric_consistency(*, answer: str, contexts: list[str], tolerance: float) -> dict[str, Any]:
+    if os.getenv("EVAL_CITATION_PROTOCOL", "positions") != "legacy":
+        from riskagent_agenticrag.evaluation.fact_spans import fact_spans
+
+        answer = "\n".join(row["text"] for row in fact_spans(answer))
     answer_nums = _extract_numbers(answer)
     if not answer_nums:
         return {"score": 1.0, "total_numbers": 0, "matched_numbers": 0, "unmatched_values": []}

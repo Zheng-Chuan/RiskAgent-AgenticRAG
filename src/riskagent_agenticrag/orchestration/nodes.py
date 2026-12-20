@@ -132,6 +132,9 @@ def node_rewrite(state: AgenticState) -> AgenticState:
     """Node: rewrite query for better retrieval (TARG 门控)."""
     start_ms = _trace_node_start(state, "rewrite", {"question": state.get("question", "")})
     question = state["question"]
+    from riskagent_agenticrag.rag.evidence_plan import plan
+
+    state["subjects"] = plan(question)
 
     # TARG 门控 (FR-11): 评估查询复杂性, 决定 rewrite / retrieval / fanout 是否必要
     complexity = assess_query_complexity(question=question)
@@ -569,8 +572,14 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
     from riskagent_agenticrag.rag.advanced_index_retriever import AdvancedIndexRetriever
 
     retriever = state.get("retriever")
-    if isinstance(retriever, AdvancedIndexRetriever) and docs and not state.get("tool_traces"):
-        docs = retriever.ground_original_question(question, docs)
+    if isinstance(retriever, AdvancedIndexRetriever) and not state.get("tool_traces"):
+        if docs:
+            docs = retriever.ground_original_question(question, docs)
+        if state.get("subjects") and hasattr(retriever, "evidence_planner"):
+            docs, search = retriever.evidence_planner.complete(
+                state["subjects"], docs, retriever._config.final_k, retriever.evidence_provider
+            )
+            state["evidence_search"] = search
         state["docs"] = docs
 
     # TARG (FR-11): simple 查询跳过检索时 docs 为空, 用 LLM 自身知识直接回答.
@@ -731,6 +740,13 @@ def node_validate_and_save(state: AgenticState) -> AgenticState:
             if appeal_result.get("suggested_fix"):
                 failure_reason["suggested_fix"] = appeal_result.get("suggested_fix")
 
+    search = state.get("evidence_search") or {}
+    if search.get("snapshot"):
+        from riskagent_agenticrag.rag.evidence_plan import snapshot
+
+        provider = state["retriever"].evidence_provider
+        if provider is None or snapshot(provider()) != search["snapshot"]:
+            raise PermissionError("Evidence authorization or version changed during generation")
     status = "ok" if failure_reason is None else "failed"
     state["status"] = status
     state["failure_reason"] = failure_reason
@@ -742,6 +758,7 @@ def node_validate_and_save(state: AgenticState) -> AgenticState:
         prior_debug = {}
     debug_info: dict[str, Any] = {
         **prior_debug,
+        "evidence_search": search,
         "final_query": state["current_query"],
         "critique_reason": state.get("critique_reason", ""),
         "pipeline_mode": "rag_with_risk_tools",

@@ -51,5 +51,8 @@ def extract_citations(docs: list[Document]) -> list[dict[str, Any]]:
                 pass
         if raw_text:
             item["snippet"] = raw_text[:300]
+        for field in ("document_version", "content_hash", "publisher"):
+            if field in meta:
+                item[field] = meta[field]
         citations.append(item)
     return citations

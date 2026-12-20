@@ -15,6 +15,7 @@ from riskagent_agenticrag.rag.advanced_index import (
     parent_corpus_by_id,
 )
 from riskagent_agenticrag.rag.companion import CompanionIndex
+from riskagent_agenticrag.rag.evidence_plan import EvidencePlanner, Provider
 from riskagent_agenticrag.rag.query_intelligence import _route_name
 from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
 from riskagent_agenticrag.rag.utils import doc_key, tokenize
@@ -111,6 +112,8 @@ class AdvancedIndexRetriever:
         self._config = config
         self._definitions = glossary_index(sparse_docs or [])
         self._companions = CompanionIndex(sparse_docs or [])
+        self.evidence_planner = EvidencePlanner(sparse_docs or [])
+        self.evidence_provider: Provider | None = None
 
         self._parent_by_id = parent_corpus_by_id(persist_dir=persist_dir)
 

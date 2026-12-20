@@ -8,6 +8,8 @@ from typing import Any, TypedDict
 class AgenticState(TypedDict, total=False):
     """LangGraph state schema for agentic RAG loop."""
 
+    subjects: list[str]
+    evidence_search: dict[str, Any]
     question: str
     request_id: str
     run_id: str

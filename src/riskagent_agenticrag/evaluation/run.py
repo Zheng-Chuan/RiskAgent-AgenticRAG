@@ -121,6 +121,8 @@ def _doc_eval_row(doc: Any) -> dict[str, Any]:
         "source": str(meta.get("source") or ""),
         "section_path": str(meta.get("section_path") or ""),
         "parent_id": str(meta.get("parent_id") or ""),
+        **{key: meta[key] for key in ("evidence_origin", "evidence_subject", "document_version", "content_hash",
+                                        "start_line", "end_line", "publisher") if key in meta},
         "dense_rank": meta.get("dense_rank"),
         "sparse_rank": meta.get("sparse_rank"),
         "rrf_score": meta.get("rrf_score"),
@@ -347,6 +349,13 @@ def run_evaluation(
     seen_qids: set[str] = set()
     fresh_samples = 0
     checkpoint_key = run_key(items, resolved_split, eval_final_k, persist_dir=persist_dir)
+    catalog = getattr(retriever, "evidence_provider", None) if os.getenv("RISKDATA_DB") else None
+    catalog_hash = None
+    if catalog:
+        from riskagent_agenticrag.rag.evidence_plan import snapshot
+
+        catalog_hash = snapshot(catalog())
+        checkpoint_key += "-" + catalog_hash
     if ckpt_path is not None:
         samples = restore(ckpt_path, items, checkpoint_key, strict=True)
         seen_qids.update(str(row["id"]) for row in samples)
@@ -391,6 +400,8 @@ def run_evaluation(
         if not isinstance(citations, list):
             citations = extract_citations(docs)
 
+        if catalog and snapshot(catalog()) != catalog_hash:
+            raise RuntimeError("Catalog version changed during evaluation")
         contexts = _sample_contexts(docs)
         retrieved_docs = [_doc_eval_row(d) for d in docs]
         for idx, d in enumerate(docs[: len(retrieved_docs)]):
@@ -458,6 +469,7 @@ def run_evaluation(
                 "failure_reason": out.get("failure_reason"),
                 "latency_ms": latency_ms,
                 "node_latencies": node_latencies,
+                "evidence_search": debug.get("evidence_search", {}),
                 "decision_log": out.get("decision_log"),
                 # SEAL-RAG 观测字段: 最后一轮的预算统计 + 累计替换数 (None 表示未启用/异常)
                 "seal_budget_stats": seal_budget_stats,
@@ -587,6 +599,8 @@ def run_evaluation(
         "split": resolved_split,
         "inputs": {
             "split": resolved_split,
+            "evidence_catalog_hash": catalog_hash,
+            "citation_protocol": os.getenv("EVAL_CITATION_PROTOCOL", "positions"),
             "corpus_dir": str(corpus_dir),
             "dataset_path": str(dataset_path),
             "qrels_path": str(qrels_path) if qrels_path is not None else "",

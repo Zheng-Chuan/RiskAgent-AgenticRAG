@@ -9,6 +9,7 @@ from collections import defaultdict
 from langchain_core.documents import Document
 
 from riskagent_agenticrag.rag.passage_scope import same_scope, source_position
+from riskagent_agenticrag.rag.table_caption import dated_caption
 from riskagent_agenticrag.rag.utils import doc_key
 
 
@@ -20,7 +21,9 @@ def _terms(text: str) -> set[str]:
     }
 
 
-def _matches_table_request(question: str, table: Document) -> bool:
+def _matches_table_request(
+    question: str, table: Document, anchor: Document | None = None, passages=()
+) -> bool:
     """Reject lookalike companion tables with the wrong edition or requested axis.
 
     Missing explicit axes are not inferred from a matching numeric cell. This
@@ -46,7 +49,15 @@ def _matches_table_request(question: str, table: Document) -> bool:
         match.groups() for cell in axes
         if (match := re.fullmatch(r"(?:(row|bucket|tier|column|fy)\s*)?(\d+)", cell.lower()))
     }
-    return all((name, value) in labels or (None, value) in labels for name, value in required)
+    missing = {(name, value) for name, value in required
+               if (name, value) not in labels and (None, value) not in labels}
+    if not missing:
+        return True
+    # An explicit date axis takes precedence over a prose description.
+    if len(missing) != 1 or any(re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", cell) for cell in axes):
+        return False
+    kind, _ = missing.pop()
+    return kind == "fy" and dated_caption(question, table, cells, anchor, passages)
 
 
 class CompanionIndex:
@@ -91,7 +102,9 @@ class CompanionIndex:
                 meta = anchor.metadata
                 key = meta.get("source"), meta.get("page")
                 for table, words in self.tables.get(key, []):
-                    if not same_scope(anchor, table, page=True) or not _matches_table_request(question, table):
+                    if not same_scope(anchor, table, page=True) or not _matches_table_request(
+                        question, table, anchor, (doc for doc, _, _ in self.passages)
+                    ):
                         continue
                     matched = terms & words
                     if len(matched) < 2 or not matched & _terms(anchor.page_content):

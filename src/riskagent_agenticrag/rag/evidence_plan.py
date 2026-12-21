@@ -9,18 +9,25 @@ from collections.abc import Callable
 
 from langchain_core.documents import Document
 
+from riskagent_agenticrag.rag.passage_scope import same_scope, source_position
+
 Provider = Callable[[], list[Document]]
 
 
 def plan(question: str) -> list[str]:
-    q = question.strip().rstrip("?.")
+    q = " ".join(question.split()).rstrip("?.？")
+    q = re.sub(r"^(?:please |could you |can you )(?=compare |contrast |define |explain )", "", q, flags=re.I)
+    q = re.sub(r"^how (?:does|do) (.+?) differ from (.+)$", r"compare \1 with \2", q, flags=re.I)
+    q = re.sub(r"^what (?:does|do) (.+?) mean$", r"define \1", q, flags=re.I)
     comparison = re.fullmatch(
-        r"(?:what (?:is|are) the differences? between|compare) (.+?) (?:and|with|vs\.?) (.+)",
+        r"(?:what (?:is|are) the differences? between|compare|contrast) (.+?) (?:and|with|versus|vs\.?) (.+)",
         q,
         re.I,
     )
     if comparison:
         a, b = comparison.groups()
+        if re.search(r"\b(?:and|or|versus|vs)\b", b, re.I):
+            return []  # An ambiguous multi-way request needs the full retrieval path.
         # Shared noun in e.g. 'short and long positions'.
         if (
             " and " in q.lower()
@@ -376,51 +383,73 @@ class EvidencePlanner:
 
     def chapter_context(self, question: str, docs: list[Document], k: int):
         """A glossary list can depend on a shared setup immediately preceding its section."""
-        match = re.fullmatch(r"(?i:what is|define) ([A-Z]{3,7})[?.]?", question.strip())
-        if not match or len(docs) < 2 or len(docs) > k or k < 3:
+        subjects = plan(question)
+        if len(subjects) != 1 or not re.fullmatch(r"[A-Z]{3,7}", subjects[0]):
             return docs, None
+        if len(docs) < 2 or len(docs) > k or k < 3:
+            return docs, None
+        subject = subjects[0]
         anchor = docs[0]
-        meta = anchor.metadata
-        pos = meta.get("chunk_index")
-        if not meta.get("parent_id") or type(pos) is not int:
+        pos = source_position(anchor, self.passages)
+        if pos is None:
             return docs, None
-        label = re.search(r"\b"+re.escape(match[1])+r"\s*,\s*([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){2,6}):",
-                          anchor.page_content[:900])
-        if not label or "".join(w[0] for w in label[1].split()) != match[1]:
+        label = re.compile(
+            rf"\b{re.escape(subject)}\s*,\s*([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){{2,6}}):"
+        )
+        labels = {" ".join(hit.split()) for hit in label.findall(anchor.page_content[:900])}
+        if len(labels) != 1:
             return docs, None
-        family = " ".join(label[1].casefold().split()[1:])
+        name = labels.pop().split()
+        if "".join(w[0] for w in name) != subject:
+            return docs, None
+        family = " ".join(name[1:]).casefold()
         siblings = {}
         for d in self.passages:
             n = d.metadata.get("chunk_index")
-            if type(n) is not int or not pos-10 <= n <= pos:
+            if type(n) is not int or not pos - 10 <= n <= pos or not same_scope(anchor, d):
                 continue
-            if any(meta.get(key) != d.metadata.get(key) for key in
-                   ("parent_id", "source", "document_version", "snapshot_id")):
-                continue
-            if n in siblings:
+            if n in siblings or not d.page_content.strip():
                 return docs, None
             siblings[n] = d
-        if pos not in siblings or siblings[pos].metadata["chunk_id"] != meta["chunk_id"]:
-            return docs, None
         options = []
         for n, d in siblings.items():
-            if n >= pos or not all(i in siblings for i in range(n, pos+1)):
+            if n >= pos or not all(i in siblings for i in range(n, pos + 1)):
                 continue
-            # Require the explicit repeated heading across a chunk boundary.
             title = d.page_content.strip().splitlines()[-1].strip().casefold()
-            if (title in {family, family + "s"} and len(d.page_content.split()) >= 15
-                    and siblings[n+1].page_content.strip().splitlines()[0].strip().casefold() == title):
+            if (
+                title in {family, family + "s"}
+                and len(d.page_content.split()) >= 15
+                and siblings[n + 1].page_content.strip().splitlines()[0].strip().casefold() == title
+            ):
                 options.append(d)
-        if len(options) != 1 or any(d.metadata.get("chunk_id")==options[0].metadata["chunk_id"] for d in docs):
+        if len(options) != 1 or any(d.metadata.get("chunk_id") == options[0].metadata["chunk_id"] for d in docs):
             return docs, None
-        if len(docs)==k and re.search(r"\b"+re.escape(match[1])+r"\b", docs[-1].page_content):
+        if len(docs) == k and re.search(rf"\b{re.escape(subject)}\b", docs[-1].page_content):
             return docs, None
-        candidate = options[0]
         from riskagent_agenticrag.llm.generate import evidence_windows
-        proposal = [*docs[:k-1],candidate]
-        if not any(d is candidate and family in text.lower() for d,_,text in evidence_windows(proposal)):
+
+        # A repeated heading at the very end can be clipped by the shared prompt
+        # budget. Use the latest slot where the source and its heading are intact.
+        # Never move the primary definition or truncate another explicit mention.
+        candidate = options[0]
+        retained = docs[:k - 1]
+        current = evidence_windows(docs)
+        protected = {
+            id(d): text for d, _, text in current
+            if d is anchor or re.search(rf"\b{re.escape(subject)}\b", text)
+        }
+        if not label.search(protected.get(id(anchor), "")):
             return docs, None
-        return proposal, candidate.metadata["chunk_id"]
+        for i in range(len(retained), 0, -1):
+            proposal = [*retained[:i], candidate, *retained[i:]]
+            visible = {id(d): text for d, _, text in evidence_windows(proposal)}
+            if len(visible) != len(proposal):
+                continue
+            if any(visible.get(key) != text for key, text in protected.items()):
+                continue
+            if visible[id(candidate)] == candidate.page_content.strip():
+                return proposal, candidate.metadata["chunk_id"]
+        return docs, None
 
     def complete_operation(self, question: str, docs: list[Document], k: int):
         """Add at most one unambiguous operating definition from the authorized snapshot."""

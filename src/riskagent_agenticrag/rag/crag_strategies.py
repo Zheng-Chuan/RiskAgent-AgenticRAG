@@ -9,10 +9,11 @@
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import replace
 from typing import Any
 
-from langchain_core.documents import Document  # noqa: F401  # 保留类型引用便于扩展
+from riskagent_agenticrag.rag.request_view import scoped_query
 
 # retriever 链路中常见的 k 相关字段名, 用于扩大 top_k 时统一替换
 _K_FIELDS = (
@@ -75,6 +76,32 @@ def _expand_retriever_k(retriever: Any, new_k: int) -> None:
         _expand_retriever_k(dense, new_k)
 
 
+def _request_copy(retriever, expanded_k: int):
+    """Isolate changing limits, sharing read-only indices, clients and model handles."""
+    if retriever is None:
+        return None
+    local = copy(retriever)
+    if local is retriever:
+        message = "shared retrieval wrapper"
+        raise TypeError(message)
+    # Do not replace runtime objects, locks or provider clients. The two config
+    # names are used by the query/dense wrappers and hybrid adapter respectively.
+    fields = vars(retriever)
+    for attr in ("_config", "_cfg"):
+        config = fields.get(attr)
+        if config is None:
+            continue
+        limits = {k: expanded_k for k in _K_FIELDS
+                  if type(getattr(config, k, None)) is int and getattr(config, k) < expanded_k}
+        if limits:
+            setattr(local, attr, replace(config, **limits))
+    for attr in ("_base", "_dense"):
+        child = fields.get(attr)
+        if child is not None:
+            setattr(local, attr, _request_copy(child, expanded_k))
+    return local
+
+
 def expand_retrieval(*, retriever, query: str, current_k: int, max_k: int = 20) -> list:
     """irrelevant 档位降级: 扩大 top_k 放宽过滤重新检索.
 
@@ -83,19 +110,17 @@ def expand_retrieval(*, retriever, query: str, current_k: int, max_k: int = 20) 
     """
     expanded_k = max(1, min(int(current_k) * 2, int(max_k)))
     try:
-        # 调整 retriever 链路的 k, 让后续 invoke 召回更多候选
-        _expand_retriever_k(retriever, expanded_k)
-        docs = list(retriever.invoke(query))
+        local = _request_copy(retriever, expanded_k)
+        docs = list(local.invoke(query))
         # 截取前 expanded_k 条, 控制返回规模
-        if expanded_k > 0 and len(docs) > expanded_k:
-            return docs[:expanded_k]
-        return docs
+        docs = docs[:expanded_k]
     except Exception:
         # 调整或检索失败, 回退为原样 invoke
         try:
-            return list(retriever.invoke(query))
+            return list(retriever.invoke(query))[:expanded_k]
         except Exception:
             return []
+    return docs
 
 
 def rewrite_and_retrieve(*, retriever, question: str, previous_query: str, docs_count: int) -> tuple[str, list]:
@@ -106,12 +131,12 @@ def rewrite_and_retrieve(*, retriever, question: str, previous_query: str, docs_
     """
     try:
         from riskagent_agenticrag.rag import agentic_primitives
-        new_query = agentic_primitives.revise_query(question, previous_query)
+        new_query = scoped_query(question, agentic_primitives.revise_query(question, previous_query))
         docs = list(retriever.invoke(new_query))
         return new_query, docs
     except Exception:
         # 回退: 使用原 query 检索
-        fallback_query = str(previous_query or question).strip()
+        fallback_query = scoped_query(question, str(previous_query or question).strip())
         try:
             docs = list(retriever.invoke(fallback_query))
         except Exception:

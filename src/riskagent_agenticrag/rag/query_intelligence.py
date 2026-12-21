@@ -109,7 +109,7 @@ def _decompose(q: str) -> list[str]:
     raw = str(q or "").strip()
     if not raw:
         return []
-    parts = re.split(r"\s*(?:and|以及|同时|并且|,|;|/|\\+|&)\s*", raw, flags=re.IGNORECASE)
+    parts = re.split(r"\s*(?:\band\b|以及|同时|并且|,|;|/|\\+|&)\s*", raw, flags=re.IGNORECASE)
     out: list[str] = []
     for p in parts:
         p1 = str(p or "").strip()

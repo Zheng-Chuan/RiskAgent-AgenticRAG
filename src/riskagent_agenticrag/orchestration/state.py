@@ -10,6 +10,7 @@ class AgenticState(TypedDict, total=False):
 
     subjects: list[str]
     evidence_search: dict[str, Any]
+    candidate_paths: list[dict[str, Any]]
     question: str
     request_id: str
     run_id: str

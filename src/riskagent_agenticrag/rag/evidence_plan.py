@@ -10,12 +10,13 @@ from collections.abc import Callable
 from langchain_core.documents import Document
 
 from riskagent_agenticrag.rag.passage_scope import same_scope, source_position
+from riskagent_agenticrag.rag.request_view import lookup_form
 
 Provider = Callable[[], list[Document]]
 
 
 def plan(question: str) -> list[str]:
-    q = " ".join(question.split()).rstrip("?.？")
+    q = " ".join(lookup_form(question).split()).rstrip("?.？")
     q = re.sub(r"^(?:please |could you |can you )(?=compare |contrast |define |explain )", "", q, flags=re.I)
     q = re.sub(r"^how (?:does|do) (.+?) differ from (.+)$", r"compare \1 with \2", q, flags=re.I)
     q = re.sub(r"^what (?:does|do) (.+?) mean$", r"define \1", q, flags=re.I)
@@ -319,6 +320,7 @@ def _focus_direct_rules(terms: list[str], docs: list[Document]) -> list[Document
 
 def role_request(question: str) -> tuple[str, str] | None:
     """Keep the named calculation separate from the input or instrument."""
+    question = lookup_form(question)
     match = re.fullmatch(
         r"(?i:what is the role of|what role (?:does|do)) ([\w -]{2,65}?)"
         r"(?i:(?: play)? in) ([\w -]{2,50})[?.]?", question.strip(),

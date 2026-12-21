@@ -29,6 +29,7 @@ from riskagent_agenticrag.rag import agentic_primitives
 from riskagent_agenticrag.rag.evidence_budget import EvidenceBudget
 from riskagent_agenticrag.rag.pipeline import extract_citations
 from riskagent_agenticrag.rag.query_router import assess_query_complexity
+from riskagent_agenticrag.rag.request_view import candidate_path, lookup_form, scoped_query
 from riskagent_agenticrag.rag.self_rag import (
     grade_docs_crag,
     grade_generation,
@@ -160,6 +161,9 @@ def node_rewrite(state: AgenticState) -> AgenticState:
         token_usage = get_last_token_usage()
         rationale = f"targ_skip_rewrite:{complexity.reason}"
 
+    if scoped_query(question, rewritten) != rewritten:
+        rewritten = question
+        rationale = "preserve literal constraints from original question"
     state["current_query"] = rewritten
     state["improved_query"] = ""
     state["current_round"] = 0
@@ -220,6 +224,15 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
         docs = _invoke_without_fanout(retriever, retrieval_query)
     else:
         docs = retriever.invoke(retrieval_query)
+
+    # Keep the actual ranked candidates for each pass and the original query
+    # distinct from the proposed rewrite, especially when moderate fanout is off.
+    from riskagent_agenticrag.rag.advanced_index_retriever import AdvancedIndexRetriever
+
+    if isinstance(retriever, AdvancedIndexRetriever):
+        paths = list(state.get("candidate_paths") or [])
+        paths.append(candidate_path(question, retrieval_query, docs, int(current_round + 1)))
+        state["candidate_paths"] = paths
 
     # 检索诊断埋点: 从 retriever 的 debug_stats 提取诊断信息写入 trace
     try:
@@ -535,6 +548,7 @@ def node_revise_query(state: AgenticState) -> AgenticState:
             next_query = improved_query or question
             crag_action_taken = "rewrite_and_retrieve_fallback"
 
+    next_query = scoped_query(question, next_query)
     state["current_query"] = next_query
 
     decision_log = state.get("decision_log", [])
@@ -606,6 +620,12 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
                 trace["visible_ids"] = [d.metadata["chunk_id"] for d, _, _ in evidence_windows(docs)]
                 trace["inserted"] = [x for x in [*trace.get("inserted", []), chapter] if x in trace["visible_ids"]]
                 state["evidence_search"] = trace
+        if state.get("candidate_paths"):
+            trace = state.get("evidence_search") or {}
+            trace["candidate_paths"] = state["candidate_paths"]
+            trace["structural_lookup"] = lookup_form(question) != question.strip()
+            trace["selected_ids"] = [d.metadata.get("chunk_id") for d in docs]
+            state["evidence_search"] = trace
         state["docs"] = docs
 
     # TARG (FR-11): simple 查询跳过检索时 docs 为空, 用 LLM 自身知识直接回答.

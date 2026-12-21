@@ -55,3 +55,27 @@ def test_scoped_purpose_requires_joint_statement_and_visible_source():
     assert EvidencePlanner([useful, conflict]).complete_role(q, seed, 2)[0] == seed
     useful.metadata["expanded_text"] = "Unrelated parent."
     assert planner.complete_role(q, seed, 2)[0] == seed
+
+
+def test_scoped_operations_require_unique_visible_and_version_matched_prose():
+    question = "What is reconciliation in treasury?"
+    seed = [doc("anchor", "Treasury policy."), doc("other", "Notes.")]
+    step = doc("evidence", "Treasury. Reconciliation: the process of matching two independent cash ledgers.")
+    wrong = doc("another", step.page_content.replace("Treasury", "Logistics"))
+    planner = EvidencePlanner([step, wrong])
+    assert planner.complete_operation(question, seed, 2) == ([seed[0], step], "evidence")
+    assert planner.complete_operation(question, seed, 1) == (seed, None)
+    assert EvidencePlanner([step, step]).complete_operation(question, seed, 2) == (seed, None)
+    step.metadata["document_version"] = "retired"
+    assert planner.complete_operation(question, seed, 2) == (seed, None)
+    step.metadata = {**step.metadata, "document_version": None, "expanded_text": "Treasury."}
+    assert planner.complete_operation(question, seed, 2) == (seed, None)
+
+
+def test_scoped_operation_requires_operand_and_scope_in_same_sentence():
+    q = "What is the role of scaling factors in sizing?"
+    seed = [doc("anchor", "Sizing includes scaling factors."), doc("other", "Notes.")]
+    missing = doc("apart", "Sizing is important. The process is scaling volume.")
+    source = doc("adjacent", "Sizing is performed by scaling volume to a common unit.")
+    planner = EvidencePlanner([missing, source])
+    assert planner.complete_operation(q, seed, 2) == ([seed[0], source], "adjacent")

@@ -336,6 +336,34 @@ def _role_clause(text: str, subject: str, scope: str) -> bool:
     return False
 
 
+def _scoped_operation(text: str, term: str, scope: str, purpose: bool) -> bool:
+    """Require an explicit operation in a scoped prose passage, not a formula inventory."""
+    body = _normalize(text) + ("." if text.rstrip().endswith(".") else "")
+    if not re.search(r"(?<!\w)" + re.escape(scope) + r"(?!\w)", body):
+        return False
+    if purpose:
+        # A named factor may be expressed in the source as a verb. Require
+        # the same grammatical root and a scoped operand in one statement.
+        root = re.fullmatch(r"([a-z]{5,}) factors?", term)
+        if not root:
+            return False
+        stem = re.sub(r"ing$", "", root[1])
+        if len(stem) < 4:
+            return False
+        return any(
+            re.search(r"(?<!\w)" + re.escape(scope) + r"(?!\w)", clause)
+            and re.search(r"\b(?:is|are|equals?|represents?)\b.{0,95}\b"
+                          + re.escape(stem) + r"(?:ed|ing) [a-z]{3,}\b", clause)
+            for clause in re.split(r"[.!?;]", body)
+        )
+    return bool(re.search(
+        r"(?<!\w)" + re.escape(term)
+        + r"(?:\s*\([^)]{1,40}\))?(?::| is| means| refers to) [^.!?;]{0,70}"
+          r"\b(?:process|method|procedure|practice|test) (?:of|for|that|to) [a-z]{3,} [^.!?;]{12,}[.]",
+        body,
+    ))
+
+
 class EvidencePlanner:
     def __init__(self, docs: list[Document]):
         self.passages = [
@@ -345,6 +373,44 @@ class EvidencePlanner:
             and d.metadata.get("source")
             and d.metadata.get("chunk_id")
         ]
+
+    def complete_operation(self, question: str, docs: list[Document], k: int):
+        """Add at most one unambiguous operating definition from the authorized snapshot."""
+        from riskagent_agenticrag.llm.generate import evidence_windows
+
+        role = role_request(question)
+        terms = plan(question)
+        parts = role or (_normalize(terms[0]).split(" in ") if len(terms) == 1 else [])
+        if len(parts) != 2 or not docs or k < 2:
+            return docs, None
+        term, scope = parts
+
+        def applies(text):
+            return _scoped_operation(text, term, scope, bool(role))
+
+        if any(applies(t) or (role and _role_clause(t, *role)) for _, _, t in evidence_windows(docs)):
+            return docs, None
+        existing = {d.metadata.get("chunk_id") for d in docs}
+        matches = [
+            d for d in self.passages
+            if d.metadata["chunk_id"] not in existing and applies(d.page_content[:900])
+        ]
+        if len(matches) != 1:
+            return docs, None
+        candidate = matches[0]
+        for d in docs:
+            if d.metadata.get("source") == candidate.metadata["source"] and any(
+                candidate.metadata.get(key) != d.metadata.get(key)
+                for key in ("snapshot_id", "document_version")
+            ):
+                return docs, None
+        proposal = [docs[0], candidate, *docs[1:]][:k]
+        # Never evict a sole glossary definition to make room for its application.
+        if len(docs) >= k and _definition(docs[k - 1].page_content, _names(term)):
+            return docs, None
+        if any(d is candidate and applies(t) for d, _, t in evidence_windows(proposal)):
+            return proposal, candidate.metadata["chunk_id"]
+        return docs, None
 
     def complete_role(self, question: str, docs: list[Document], k: int):
         """Recover a scoped purpose clause only if visible support is missing."""

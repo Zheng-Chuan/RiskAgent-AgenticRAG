@@ -761,7 +761,14 @@ def generate_answer(
             "Use one standalone bullet per supported fact. Preserve its subject and scope. "
             "Distinguish general valuation from separate supervisory conventions. "
             "Do not add unrelated rates, worked examples or lists of other inputs. "
+            "Prefer a sourced operation showing what quantity is transformed and what the result measures. "
+            "Preserve conditional or one-sided assumptions. Do not infer a mechanism from an ingredient list. "
             "If only a formula mentions the input, state that limitation explicitly."
+        )
+    if len(subjects) == 1 and " in " in subjects[0].lower():
+        system_prompt += (
+            "\nPrefer the explicit definition from the requested domain over a general glossary. "
+            "If it is a process, explain its operands and the actual operation with its time basis."
         )
     if subjects:
         system_prompt += (

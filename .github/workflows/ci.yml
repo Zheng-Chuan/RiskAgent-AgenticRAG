@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    tags: ["dev-r14.*"]
+    tags: ["dev-r14.*", "v[0-9]+.[0-9]+.[0-9]+"]
     branches: [main, 'feat/risk-platform-*']
   pull_request:
 
@@ -56,7 +56,7 @@ jobs:
   build-push:
     needs: release-gate
     # A [no release] push runs CI without publishing an image.
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != '' && !contains(github.event.head_commit.message, '[no release]')) || (github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/dev-r14.'))
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != '' && !contains(github.event.head_commit.message, '[no release]')) || (github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -75,6 +75,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push GHCR image
+        id: publish
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -82,8 +83,22 @@ jobs:
           push: true
           tags: |
             ghcr.io/zheng-chuan/riskagent-agenticrag:sha-${{ env.SHA12 }}
-            ghcr.io/zheng-chuan/riskagent-agenticrag:${{ startsWith(github.ref, 'refs/tags/dev-r14.') && github.ref_name || 'latest' }}
+            ghcr.io/zheng-chuan/riskagent-agenticrag:${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
           labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
             org.opencontainers.image.source=https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify registry digest for versioned releases
+        if: github.ref_type == 'tag'
+        env:
+          IMAGE: ghcr.io/zheng-chuan/riskagent-agenticrag
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          manifest=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME")
+          test "$(awk '$1 == "Digest:" {print $2; exit}' <<< "$manifest")" = "$DIGEST"
+          echo "Verified $IMAGE@$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"

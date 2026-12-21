@@ -1,5 +1,9 @@
 # RiskAgent-AgenticRAG
 
+[使用与维护](docs/README.md) · [第十七轮变更和验证](docs/releases/v0.17.0.md) · [GitHub Release](https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/tag/v0.17.0)
+
+**v0.17.0**　把改写视为第二条检索线索。原问前五命中 56/58，等价改写前五命中从 40 提升到 53/56。
+
 面向金融风控与监管合规问答的知识库检索与证据校验系统。项目目标不是堆砌复杂 Agent 编排，而是把**混合检索、引用溯源、确定性门禁、可复现评测**做扎实。
 
 当前默认技术栈：**阿里云百炼 DashScope `deepseek-v4.1-flash-1214`**（`enable_thinking=False`）+ **`text-embedding-v4`**（`dim=1024`，内嵌 Milvus Lite 3.2，`2,498` 条文本与表格切片）+ 远程 **`gte-rerank-v2`**。
@@ -47,7 +51,7 @@ rewrite (TARG 复杂性路由)
 
 ---
 
-## 最新实测基准（2026-12-17 ~ 2026-12-18 UTC，DashScope `deepseek-v4.1-flash-1214`）
+## 历史实测基准（2026-12-17 ~ 2026-12-18 UTC，DashScope `deepseek-v4.1-flash-1214`）
 
 以下数据均在隔离的只读 Milvus 副本（`/tmp/eval_milvus*`）上实测产出，完整明细见 `docs/evaluations/`。
 

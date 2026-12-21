@@ -79,3 +79,29 @@ def test_scoped_operation_requires_operand_and_scope_in_same_sentence():
     source = doc("adjacent", "Sizing is performed by scaling volume to a common unit.")
     planner = EvidencePlanner([missing, source])
     assert planner.complete_operation(q, seed, 2) == ([seed[0], source], "adjacent")
+
+
+def test_chapter_context_respects_parent_edition_and_continuity():
+    def section(n,body):
+        return Document(page_content=body, metadata=dict(chunk_index=n,parent_id="guide",
+            chunk_id=str(n),source="handbook",document_version="2"))
+    root = section(5,"The guide explains when to adjust a bid and why the desk may charge a fee.\n\nPrice adjustments")
+    heading = section(6,"Price adjustments\n\nExamples")
+    entry = section(7,"BPA, Bid Price Adjustment: reflects transaction costs.")
+    other = section(9,"Unrelated risks.")
+    seed = [entry,other]
+    q = "Define BPA"
+    planner = EvidencePlanner([root,heading,entry,other])
+    assert planner.chapter_context(q,seed,3)[1]=="5"
+    assert EvidencePlanner([root,entry]).chapter_context(q,seed,3)[1] is None
+    root.metadata["document_version"]="1"
+    assert planner.chapter_context(q,seed,3)[1] is None
+
+
+def test_unique_topic_overview_survives_scoped_retrieval():
+    step = doc("op","Treasury. Reconciliation: the process of matching two independent cash ledgers.")
+    intro=doc("intro","Overview of reconciliation and treasury workflows.")
+    intro.metadata["indexing_sources"]=["overview_phrase"]
+    docs=[doc("anchor","Ledgers."),doc("dup","Summary."),intro]
+    proposal,cid=EvidencePlanner([step]).complete_operation("What is reconciliation in treasury?",docs,3)
+    assert cid=="op" and proposal == [docs[0],step,intro]

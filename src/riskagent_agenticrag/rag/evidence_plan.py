@@ -374,6 +374,54 @@ class EvidencePlanner:
             and d.metadata.get("chunk_id")
         ]
 
+    def chapter_context(self, question: str, docs: list[Document], k: int):
+        """A glossary list can depend on a shared setup immediately preceding its section."""
+        match = re.fullmatch(r"(?i:what is|define) ([A-Z]{3,7})[?.]?", question.strip())
+        if not match or len(docs) < 2 or len(docs) > k or k < 3:
+            return docs, None
+        anchor = docs[0]
+        meta = anchor.metadata
+        pos = meta.get("chunk_index")
+        if not meta.get("parent_id") or type(pos) is not int:
+            return docs, None
+        label = re.search(r"\b"+re.escape(match[1])+r"\s*,\s*([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){2,6}):",
+                          anchor.page_content[:900])
+        if not label or "".join(w[0] for w in label[1].split()) != match[1]:
+            return docs, None
+        family = " ".join(label[1].casefold().split()[1:])
+        siblings = {}
+        for d in self.passages:
+            n = d.metadata.get("chunk_index")
+            if type(n) is not int or not pos-10 <= n <= pos:
+                continue
+            if any(meta.get(key) != d.metadata.get(key) for key in
+                   ("parent_id", "source", "document_version", "snapshot_id")):
+                continue
+            if n in siblings:
+                return docs, None
+            siblings[n] = d
+        if pos not in siblings or siblings[pos].metadata["chunk_id"] != meta["chunk_id"]:
+            return docs, None
+        options = []
+        for n, d in siblings.items():
+            if n >= pos or not all(i in siblings for i in range(n, pos+1)):
+                continue
+            # Require the explicit repeated heading across a chunk boundary.
+            title = d.page_content.strip().splitlines()[-1].strip().casefold()
+            if (title in {family, family + "s"} and len(d.page_content.split()) >= 15
+                    and siblings[n+1].page_content.strip().splitlines()[0].strip().casefold() == title):
+                options.append(d)
+        if len(options) != 1 or any(d.metadata.get("chunk_id")==options[0].metadata["chunk_id"] for d in docs):
+            return docs, None
+        if len(docs)==k and re.search(r"\b"+re.escape(match[1])+r"\b", docs[-1].page_content):
+            return docs, None
+        candidate = options[0]
+        from riskagent_agenticrag.llm.generate import evidence_windows
+        proposal = [*docs[:k-1],candidate]
+        if not any(d is candidate and family in text.lower() for d,_,text in evidence_windows(proposal)):
+            return docs, None
+        return proposal, candidate.metadata["chunk_id"]
+
     def complete_operation(self, question: str, docs: list[Document], k: int):
         """Add at most one unambiguous operating definition from the authorized snapshot."""
         from riskagent_agenticrag.llm.generate import evidence_windows
@@ -404,10 +452,22 @@ class EvidencePlanner:
                 for key in ("snapshot_id", "document_version")
             ):
                 return docs, None
-        proposal = [docs[0], candidate, *docs[1:]][:k]
-        # Never evict a sole glossary definition to make room for its application.
-        if len(docs) >= k and _definition(docs[k - 1].page_content, _names(term)):
-            return docs, None
+        # Preserve the overview and definition. Evict redundant prose from a
+        # repeated source before discarding unique evidence from another one.
+        tail = list(docs[1:k])
+        if len(tail) == k - 1:
+            removable = [i for i,d in enumerate(tail)
+                         if not _definition(d.page_content, _names(term))
+                         and not d.metadata.get("evidence_origin")
+                         and not set(d.metadata.get("indexing_sources") or []) &
+                         {"overview_phrase","compound_term","glossary_exact"}]
+            if not removable:
+                return docs, None
+            def redundant(i):
+                source = tail[i].metadata.get("source")
+                return (sum(d.metadata.get("source") == source for d in docs + [candidate]), i)
+            tail.pop(max(removable,key=redundant))
+        proposal = [docs[0], candidate, *tail]
         if any(d is candidate and applies(t) for d, _, t in evidence_windows(proposal)):
             return proposal, candidate.metadata["chunk_id"]
         return docs, None

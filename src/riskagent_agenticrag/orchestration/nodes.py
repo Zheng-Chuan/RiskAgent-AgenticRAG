@@ -597,6 +597,15 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
                 trace["visible_ids"] = [d.metadata["chunk_id"] for d, _, _ in evidence_windows(docs)]
                 trace["inserted"] = [cid for cid in trace["inserted"] if cid in trace["visible_ids"]]
                 state["evidence_search"] = trace
+        if planner and hasattr(planner, "chapter_context"):
+            docs, chapter = planner.chapter_context(question, docs, retriever._config.final_k)
+            if chapter:
+                from riskagent_agenticrag.llm.generate import evidence_windows
+                trace = state.get("evidence_search") or {}
+                trace["chapter"] = chapter
+                trace["visible_ids"] = [d.metadata["chunk_id"] for d, _, _ in evidence_windows(docs)]
+                trace["inserted"] = [x for x in [*trace.get("inserted", []), chapter] if x in trace["visible_ids"]]
+                state["evidence_search"] = trace
         state["docs"] = docs
 
     # TARG (FR-11): simple 查询跳过检索时 docs 为空, 用 LLM 自身知识直接回答.

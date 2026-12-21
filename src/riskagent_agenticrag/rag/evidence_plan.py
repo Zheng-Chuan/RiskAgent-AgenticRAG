@@ -310,6 +310,32 @@ def _focus_direct_rules(terms: list[str], docs: list[Document]) -> list[Document
     return focused
 
 
+def role_request(question: str) -> tuple[str, str] | None:
+    """Keep the named calculation separate from the input or instrument."""
+    match = re.fullmatch(
+        r"(?i:what is the role of|what role (?:does|do)) ([\w -]{2,65}?)"
+        r"(?i:(?: play)? in) ([\w -]{2,50})[?.]?", question.strip(),
+    )
+    if not match or re.search(r"\b(?:and|or|under|between|vs|compare|when)\b", question, re.I):
+        return None
+    return _normalize(match[1]), _normalize(match[2])
+
+
+def _role_clause(text: str, subject: str, scope: str) -> bool:
+    """A formula listing the term is not an explanation of its purpose."""
+    for clause in re.split(r"[.!?;\n]", text):
+        body = _normalize(clause)
+        if (re.search(r"(?<!\w)" + re.escape(scope) + r"(?!\w)", body)
+                and re.search(
+                    r"(?<!\w)" + re.escape(subject)
+                    + r" (?:is used to|are used to|serves? to|converts?|transforms?|"
+                    r"measures?|determines?|represents?|captures?|accounts? for|reflects?) .{8,}",
+                    body,
+                )):
+            return True
+    return False
+
+
 class EvidencePlanner:
     def __init__(self, docs: list[Document]):
         self.passages = [
@@ -319,6 +345,31 @@ class EvidencePlanner:
             and d.metadata.get("source")
             and d.metadata.get("chunk_id")
         ]
+
+    def complete_role(self, question: str, docs: list[Document], k: int):
+        """Recover a scoped purpose clause only if visible support is missing."""
+        from riskagent_agenticrag.llm.generate import evidence_windows
+
+        role = role_request(question)
+        if not role or not docs or k < 2:
+            return docs, None
+        trace = {"role": list(role), "inserted": []}
+        if any(_role_clause(t, *role) for _, _, t in evidence_windows(docs)):
+            return docs, trace
+        existing = {d.metadata.get("chunk_id") for d in docs}
+        matches = [
+            d for d in self.passages if d.metadata["chunk_id"] not in existing
+            and _role_clause(d.page_content[:900], *role)
+        ]
+        # Keep the original ranking on ambiguity, e.g. conflicting editions.
+        if len(matches) == 1:
+            candidate = matches[0]
+            proposal = [docs[0], candidate, *docs[1:]][:k]
+            if any(d is candidate and _role_clause(t, *role)
+                   for d, _, t in evidence_windows(proposal)):
+                trace["inserted"].append(candidate.metadata["chunk_id"])
+                return proposal, trace
+        return docs, trace
 
     def complete(self, terms: list[str], docs: list[Document], k: int, provider: Provider | None):
         from riskagent_agenticrag.llm.generate import evidence_windows

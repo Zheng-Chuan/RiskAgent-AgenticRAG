@@ -270,6 +270,36 @@ def _precise_citations(paragraph: str, candidates: list[dict[str, str]]) -> list
     return []
 
 
+def _claim_paragraphs(answer: str) -> list[str]:
+    """Give each standalone bullet its own evidence, preserving existing bindings."""
+    blocks = [p.strip() for p in answer.split("\n\n") if p.strip()]
+    result = []
+    fenced = False
+    for i, block in enumerate(blocks):
+        marker = re.findall(r"(?m)^\s*(?:~~~|\x60{3})", block)
+        protected = fenced or marker or "chunk_id=" in block or (
+            i + 1 < len(blocks) and blocks[i + 1].casefold().startswith("citations:")
+        )
+        if len(marker) % 2:
+            fenced = not fenced
+        prefix = "1) TLDR\n" if block.startswith("1) TLDR\n") else ""
+        lines = block[len(prefix):].splitlines()
+        # Avoid separating headings, qualifications, nested lists, tables
+        # or a continuation from the statement it modifies.
+        if not protected and len(lines) > 1 and all(
+            re.fullmatch(r"- [^|]+[.!?]", line)
+            and not re.match(
+                r"- (?:and|or|but|except|unless|otherwise|however|provided|this|that|it|these|those|they)\b",
+                line, re.I,
+            )
+            for line in lines
+        ):
+            result.extend([prefix + lines[0], *lines[1:]])
+        else:
+            result.append(block)
+    return result
+
+
 def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, str]]) -> str:
     # 按段落匹配最相关的 citations, 而非全局附加
     if not answer.strip():
@@ -283,7 +313,7 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
         snippet = str(c.get("text") or c.get("snippet") or c.get("source") or "")
         cite_tokens.append((c, _paragraph_tokens(snippet)))
 
-    paragraphs = [p.strip() for p in answer.split("\n\n") if p.strip()]
+    paragraphs = _claim_paragraphs(answer)
     augmented: list[str] = []
 
     for index, p in enumerate(paragraphs):

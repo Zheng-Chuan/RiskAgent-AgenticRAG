@@ -580,6 +580,12 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
                 state["subjects"], docs, retriever._config.final_k, retriever.evidence_provider
             )
             state["evidence_search"] = search
+        elif hasattr(retriever, "evidence_planner"):
+            docs, search = retriever.evidence_planner.complete_role(
+                question, docs, retriever._config.final_k
+            )
+            if search:
+                state["evidence_search"] = search
         state["docs"] = docs
 
     # TARG (FR-11): simple 查询跳过检索时 docs 为空, 用 LLM 自身知识直接回答.

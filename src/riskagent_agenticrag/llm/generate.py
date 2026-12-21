@@ -752,7 +752,17 @@ def generate_answer(
     )
     from riskagent_agenticrag.rag.evidence_plan import plan
 
+    from riskagent_agenticrag.rag.evidence_plan import role_request
+
     subjects = plan(question)
+    if role_request(question):
+        system_prompt += (
+            "\nExplain only what the requested input does in the named calculation. "
+            "Use one standalone bullet per supported fact. Preserve its subject and scope. "
+            "Distinguish general valuation from separate supervisory conventions. "
+            "Do not add unrelated rates, worked examples or lists of other inputs. "
+            "If only a formula mentions the input, state that limitation explicitly."
+        )
     if subjects:
         system_prompt += (
             "\nInterpret a conceptual question as asking for a definition, not a numerical estimate. "

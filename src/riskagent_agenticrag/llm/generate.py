@@ -752,7 +752,26 @@ def generate_answer(
     )
     from riskagent_agenticrag.rag.evidence_plan import plan
 
+    from riskagent_agenticrag.rag.evidence_plan import role_request
+
     subjects = plan(question)
+    if role_request(question):
+        system_prompt += (
+            "\nExplain only what the requested input does in the named calculation. "
+            "Use one standalone bullet per supported fact. Preserve its subject and scope. "
+            "Distinguish general valuation from separate supervisory conventions. "
+            "Do not add unrelated rates, worked examples or lists of other inputs. "
+            "Prefer a sourced operation showing what quantity is transformed and what the result measures. "
+            "Preserve conditional or one-sided assumptions. Do not infer a mechanism from an ingredient list. "
+            "If only a formula mentions the input, quote that scoped formula statement and "
+            "say which operation you cannot verify. Do not infer general rules from a special case. "
+            "Keep each operation separate from assumptions and proxy measures. Cite the source for each."
+        )
+    if len(subjects) == 1 and " in " in subjects[0].lower():
+        system_prompt += (
+            "\nPrefer the explicit definition from the requested domain over a general glossary. "
+            "If it is a process, explain its operands and the actual operation with its time basis."
+        )
     if subjects:
         system_prompt += (
             "\nInterpret a conceptual question as asking for a definition, not a numerical estimate. "

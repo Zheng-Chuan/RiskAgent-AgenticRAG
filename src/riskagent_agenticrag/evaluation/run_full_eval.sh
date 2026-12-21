@@ -1,14 +1,8 @@
 #!/bin/bash
-# 全量评估脚本 - 后台运行
-
-# 激活环境
-source /Users/zhengchuan/anaconda3/etc/profile.d/conda.sh
-conda activate LangChain
-
-# 清理旧报告
-echo "Cleaning old reports..."
-rm -f .artifacts/reports/rag_eval_final_*.json
-
+set -euo pipefail
+# Use the caller’s activated environment and preserve prior reports.
+cd "$(dirname "$0")/../../.."
+mkdir -p .artifacts/reports
 # 设置环境
 export TOKENIZERS_PARALLELISM=false
 

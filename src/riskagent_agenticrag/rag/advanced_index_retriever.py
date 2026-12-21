@@ -17,6 +17,7 @@ from riskagent_agenticrag.rag.advanced_index import (
 from riskagent_agenticrag.rag.companion import CompanionIndex, focus_metric
 from riskagent_agenticrag.rag.evidence_plan import EvidencePlanner, Provider
 from riskagent_agenticrag.rag.query_intelligence import _route_name
+from riskagent_agenticrag.rag.request_view import lookup_form
 from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
 from riskagent_agenticrag.rag.utils import doc_key, tokenize
 
@@ -64,7 +65,7 @@ class ParentExpandPolicy:
 
 _DEFINITION_QUERY = re.compile(
     r"^(?:what (?:is|are)|define)\s+(?:the\s+)?([\w-]+(?:\s+[\w-]+){0,5}?)"
-    r"(?:\s+and\s+(?:why|when|how|what|where)\b.*|\s*[?.]?)$", re.I,
+    r"(?:,?\s+and\s+(?:why|when|how|what|where|explain|describe|identify|outline|discuss)\b.*|\s*[?.]?)$", re.I,
 )
 _GLOSSARY_ENTRY = re.compile(
     r"^\s*[-*•]\s+([\w-]+(?:[ \t]+[\w-]+){0,5}):[ \t]+\S.{9,}$", re.M,
@@ -323,6 +324,7 @@ class AdvancedIndexRetriever:
     def ground_original_question(self, question: str, docs: list[Document]) -> list[Document]:
         """Recover the subject lost during rewrite without a second retrieval."""
         k = int(self._config.final_k)
+        question = lookup_form(question)
         definition = include_definition(question, docs, self._definitions, min(len(docs), k))
         if definition is not docs or not hasattr(self, "_companions"):
             return definition

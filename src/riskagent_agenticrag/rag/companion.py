@@ -8,6 +8,8 @@ from collections import defaultdict
 
 from langchain_core.documents import Document
 
+from riskagent_agenticrag.rag.passage_scope import same_scope, source_position
+from riskagent_agenticrag.rag.table_caption import dated_caption
 from riskagent_agenticrag.rag.utils import doc_key
 
 
@@ -17,6 +19,45 @@ def _terms(text: str) -> set[str]:
         for term in re.findall(r"[a-z]{3,}|\d+(?:\.\d+)?", text.lower())
         if term not in {"the", "and", "are", "for", "with", "what", "how", "from", "under"}
     }
+
+
+def _matches_table_request(
+    question: str, table: Document, anchor: Document | None = None, passages=()
+) -> bool:
+    """Reject lookalike companion tables with the wrong edition or requested axis.
+
+    Missing explicit axes are not inferred from a matching numeric cell. This
+    guards optional additions only. It does not label an answer as supported.
+    """
+    requested = set(re.findall(r"\b(?:v|version\s+)(\d+(?:\.\d+)*)\b", question, re.I))
+    if requested:
+        edition = str(table.metadata.get("document_version") or "").casefold().removeprefix("v")
+        if requested != {edition}:
+            return False
+    required = [("fy", year) for year in re.findall(r"\b(?:19|20)\d{2}\b", question)]
+    required.extend(re.findall(r"\b(row|bucket|tier|column)\s+(\d+)\b", question.lower()))
+    if not required:
+        return True
+    cells = [
+        [cell.strip() for cell in row.strip().strip("|").split("|")]
+        for row in table.page_content.splitlines() if "|" in row
+    ]
+    if not cells:
+        return False
+    axes = [*cells[0], *(row[0] for row in cells[1:])]
+    labels = {
+        match.groups() for cell in axes
+        if (match := re.fullmatch(r"(?:(row|bucket|tier|column|fy)\s*)?(\d+)", cell.lower()))
+    }
+    missing = {(name, value) for name, value in required
+               if (name, value) not in labels and (None, value) not in labels}
+    if not missing:
+        return True
+    # An explicit date axis takes precedence over a prose description.
+    if len(missing) != 1 or any(re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", cell) for cell in axes):
+        return False
+    kind, _ = missing.pop()
+    return kind == "fy" and dated_caption(question, table, cells, anchor, passages)
 
 
 class CompanionIndex:
@@ -61,6 +102,10 @@ class CompanionIndex:
                 meta = anchor.metadata
                 key = meta.get("source"), meta.get("page")
                 for table, words in self.tables.get(key, []):
+                    if not same_scope(anchor, table, page=True) or not _matches_table_request(
+                        question, table, anchor, (doc for doc, _, _ in self.passages)
+                    ):
+                        continue
                     matched = terms & words
                     if len(matched) < 2 or not matched & _terms(anchor.page_content):
                         continue
@@ -70,7 +115,13 @@ class CompanionIndex:
                         continue
                     scores.append((len(matched) / (rank + 1), -rank, table))
             if scores:
-                return max(scores, key=lambda s: s[:2])[2], "same_page_table"
+                # Resolve a tie only when the same authorized table was
+                # reached through multiple anchors. Corpus order is not evidence.
+                best = max(score[:2] for score in scores)
+                winners = [table for score, rank, table in scores if (score, rank) == best]
+                if len(winners) == 1:
+                    return winners[0], "same_page_table"
+                return None
 
         match = re.fullmatch(
             r"(?:what (?:is|are)|define)\s+(?:the )?([\w -]+)[?.]?", question.strip(), re.I
@@ -140,18 +191,9 @@ class CompanionIndex:
                 continue
             # Old dense indexes lack ordinals. A matching title alone cannot
             # identify a sibling. Verify both identity and text against sparse.
-            fields = ("source", "page", "parent_id", "document_version", "snapshot_id")
-            group = [
-                doc for doc, _, _ in self.passages
-                if all(doc.metadata.get(k) == meta.get(k) for k in fields)
-            ]
-            same = [doc for doc in group if doc.metadata.get("chunk_id") == meta["chunk_id"]]
-            if len(same) != 1 or same[0].page_content != anchor.page_content:
-                continue
-            pos = same[0].metadata.get("chunk_index")
-            if type(pos) is not int or pos < 0 or (
-                "chunk_index" in meta and (type(meta["chunk_index"]) is not int or meta["chunk_index"] != pos)
-            ):
+            group = [doc for doc, _, _ in self.passages if same_scope(anchor, doc, page=True)]
+            pos = source_position(anchor, group)
+            if pos is None:
                 continue
             siblings = [
                 doc for doc in group

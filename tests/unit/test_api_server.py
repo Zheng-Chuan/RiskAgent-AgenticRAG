@@ -467,31 +467,24 @@ class TestReadyzEndpoint:
 
 
 # ---------------------------------------------------------------------------
-# Tests: SPA, Debug Fields, Auth on /v1/llm/usage, Proxy Key Func
+# Tests: Frontend redirect, Debug Fields, Auth on /v1/llm/usage, Proxy Key Func
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-class TestSpaAndHardening:
-    """Test SPA static serving, auth on /v1/llm/usage, debug fields, and proxy IP extraction."""
+class TestWorkbenchAndHardening:
+    """Test the UI redirect, auth on /v1/llm/usage, debug fields, and proxy IP extraction."""
 
-    def test_spa_root_and_static_assets(self, test_client):
-        """GET / should serve HTML and GET /static/app.js + styles.css should return 200."""
-        root_resp = test_client.get("/")
-        assert root_resp.status_code == 200
-        assert "text/html" in root_resp.headers.get("content-type", "")
-        assert "RiskAgent" in root_resp.text
-        assert "./static/styles.css" in root_resp.text
-        assert "./static/app.js" in root_resp.text
-
-        js_resp = test_client.get("/static/app.js")
-        assert js_resp.status_code == 200
-        assert "./v1/ask" in js_resp.text
-        assert "./v1/chat" in js_resp.text
-        assert "./healthz" in js_resp.text
-
-        css_resp = test_client.get("/static/styles.css")
-        assert css_resp.status_code == 200
+    def test_workbench_redirect(self, test_client, monkeypatch):
+        monkeypatch.delenv("RISK_FRONTEND_ORIGIN", raising=False)
+        response = test_client.get("/", follow_redirects=False)
+        assert response.status_code == 307
+        assert response.headers["location"] == "/tools/agentic/"
+        for asset in ("app.js", "styles.css"):
+            assert test_client.get("/static/" + asset).status_code == 404
+        monkeypatch.setenv("RISK_FRONTEND_ORIGIN", "http://127.0.0.1:5173/")
+        redirect = test_client.get("/?next=https://example.org", follow_redirects=False)
+        assert redirect.headers["location"] == "http://127.0.0.1:5173/tools/agentic/"
 
     @patch("riskagent_agenticrag.api.server.get_token_tracker")
     def test_llm_usage_enforces_auth_when_enabled(self, mock_tracker_fn):

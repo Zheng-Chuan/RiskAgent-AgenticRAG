@@ -12,9 +12,8 @@ from typing import Any
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import ValidationError
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -354,12 +353,8 @@ def _ready_details() -> tuple[bool, dict[str, Any]]:
 # FastAPI 应用 & 路由
 # ---------------------------------------------------------------------------
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
-STATIC_DIR.mkdir(parents=True, exist_ok=True)
-
 system = RiskAgentSystem()
 app = FastAPI(title="RiskAgent API", version="v1")
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 # 注册速率限制
 app.state.limiter = limiter
@@ -389,9 +384,10 @@ def request_validation_exception_handler(request: Request, exc: RequestValidatio
 
 
 @app.get("/", include_in_schema=False)
-def spa_index() -> FileResponse:
-    """Serve the evidence-chain SPA."""
-    return FileResponse(STATIC_DIR / "index.html")
+def workbench() -> RedirectResponse:
+    """Keep old bookmarks working without shipping a second copy of the UI."""
+    origin = os.getenv("RISK_FRONTEND_ORIGIN", "").strip().rstrip("/")
+    return RedirectResponse(f"{origin}/tools/agentic/", status_code=307)
 
 
 @app.get("/healthz", response_model=HealthResponse)

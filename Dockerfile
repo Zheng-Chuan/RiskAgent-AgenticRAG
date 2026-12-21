@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /build
 
 # 先复制依赖文件 利用 Docker 缓存
-COPY pyproject.toml setup.cfg* ./
+COPY pyproject.toml ./
 
 # 安装 Python 依赖到虚拟环境
 RUN python -m venv /opt/venv
@@ -22,9 +22,9 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 ARG INSTALL_EVAL=false
 COPY src/ /build/src/
 RUN if [ "$INSTALL_EVAL" = "true" ]; then \
-      pip install --no-cache-dir -e "/build[eval]"; \
+      pip install --no-cache-dir "/build[eval]"; \
     else \
-      pip install --no-cache-dir -e /build; \
+      pip install --no-cache-dir /build; \
     fi
 
 # ---- 运行阶段: 精简镜像 ----

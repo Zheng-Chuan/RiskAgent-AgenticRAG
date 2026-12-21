@@ -1,5 +1,9 @@
 # RiskAgent-AgenticRAG
 
+[使用与维护](docs/README.md) · [第十七轮变更和验证](docs/releases/v0.17.0.md) · [GitHub Release](https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/tag/v0.17.0)
+
+**v0.17.0**　把改写视为第二条检索线索。原问前五命中 56/58，等价改写前五命中从 40 提升到 53/56。
+
 面向金融风控与监管合规问答的知识库检索与证据校验系统。项目目标不是堆砌复杂 Agent 编排，而是把**混合检索、引用溯源、确定性门禁、可复现评测**做扎实。
 
 当前默认技术栈：**阿里云百炼 DashScope `deepseek-v4.1-flash-1214`**（`enable_thinking=False`）+ **`text-embedding-v4`**（`dim=1024`，内嵌 Milvus Lite 3.2，`2,498` 条文本与表格切片）+ 远程 **`gte-rerank-v2`**。
@@ -7,6 +11,14 @@
 > **口径声明**：本项目运行主链与评测流程**未使用第三方 `ragas` 库**（`pyproject.toml` 仅在可选 `[eval]` extra 中保留兼容接口，`enable_ragas` 默认为 `false`），所有回答质量、数字一致性与发布门禁均由自研代码和确定性规则完成；项目**不包含任何后训练或 RLHF 组件**。
 
 ---
+
+## 同一问题换一种问法
+
+检索时保留用户原问、模型改写和索引使用的结构化检索词。英文间接定义与双对象比较共用词条、概述和角色补查。补查只调整证据选择，回答、工具请求和门禁始终使用用户提交的全文。有歧义、多对象或复杂条件的问题继续走原始检索。数据源和索引格式保持不变。
+
+- 模型改写或纠错预取改变显式版本、数值、日期或部分范围词时，回退到原始问句。当前检查针对字面条件，不能判断所有近义改写和逻辑等价性。
+- 纠错扩展仅复制本次调用使用的检索配置，客户端和只读索引继续复用。扩大候选池时保留原先更宽的检索层，避免上次请求改变下一次的证据预算。
+- 复盘时从 LangGraph 的 `debug.evidence_search.candidate_paths` 查看每轮真实检索输入的摘要、原问或改写标记、证据来源及版本，再对照 `selected_ids` 区分召回和筛选阶段。记录的是进入预算前的每轮候选，未含内部各路全部原始向量得分。最终仍须核对实际可见引文。
 
 ## 核心执行流程
 
@@ -26,6 +38,9 @@ rewrite (TARG 复杂性路由)
 
 ### 关键设计环节
 
+- **证据版本与可见范围**。同页辅助表按来源、父章节、页码、文档版本和快照配对。明确指定行号、列号或档位时，只从表头或首列识别这些条件。若年份属于整张表，同页题注必须与完整表头、首条数据行和指定期间一致，且能从检索到的原文中唯一定位。已有时间轴时以时间轴为准。候选并列、版本冲突或条件仅出现在数据格时不自动补表。
+- **缩写与章节上下文**。检索投影缺少片段顺序时，先回查同版本的唯一原文。仅当连续章节中的重复标题完整可见，且不截断主释义时，才补入上文。沿用相同的检索条数和上下文预算。实验控制见 `tests/unit/test_passage_scope.py`，覆盖设备手册、运输记录、相似表格与比较问法。
+
 - **TARG 查询路由**：`assess_query_complexity()` 基于规则与金融术语词表评估问题复杂度，仅对短小非术语问题跳过检索，普通与复杂问题强制检索。
 - **混合检索与精排**：Milvus Dense（`text-embedding-v4`）+ BM25 + RRF 融合 + 远程 `gte-rerank-v2` 精排 + 按文档/章节的多样性截断；多路改写与父块展开按查询复杂度触发。
 - **CRAG 纠错与 SEAL-RAG 预算**：检索评分分为 `sufficient` / `insufficient` / `irrelevant` 三档，不足时触发改写或扩大 `top_k`，并用固定容量（`capacity=5`）按 `chunk_id` 去重替换最弱证据。
@@ -36,7 +51,7 @@ rewrite (TARG 复杂性路由)
 
 ---
 
-## 最新实测基准（2026-12-17 ~ 2026-12-18 UTC，DashScope `deepseek-v4.1-flash-1214`）
+## 历史实测基准（2026-12-17 ~ 2026-12-18 UTC，DashScope `deepseek-v4.1-flash-1214`）
 
 以下数据均在隔离的只读 Milvus 副本（`/tmp/eval_milvus*`）上实测产出，完整明细见 `docs/evaluations/`。
 
@@ -171,8 +186,8 @@ python -m riskagent_agenticrag.cli ask --question "What is FRTB?"
 python -m riskagent_agenticrag.cli chat
 python -m riskagent_agenticrag.cli status
 
-# 启动 API 服务（含内置前端页面 http://localhost:8000/）
-python -m riskagent_agenticrag.api.server
+# 启动 API，前端单独运行，端口与统一工作台的开发代理一致
+RISK_FRONTEND_ORIGIN=http://127.0.0.1:5173 python -m uvicorn riskagent_agenticrag.api.server:app --host 127.0.0.1 --port 8001
 
 # 离线契约回归（不依赖外部 API Key，使用 hash embeddings）
 bash scripts/run_offline_regression.sh
@@ -186,7 +201,8 @@ python -m riskagent_agenticrag.evaluation.run --label local_eval --enable-citati
 
 ### 4. API 端点一览
 
-- `GET /` 与 `/static/`：合规证据链前端工作台（`src/riskagent_agenticrag/api/static/`）
+- 工作台和多轮证据页由 [RiskAgent-FrontEnd](https://github.com/Zheng-Chuan/RiskAgent-FrontEnd) 统一构建。在前端目录执行 `npm run dev` 后打开 `/ask` 或 `/tools/agentic/`。
+- `GET /` 返回 307，转到 `/tools/agentic/`。默认使用同源网关，可用 `RISK_FRONTEND_ORIGIN` 指向独立的前端服务。先更新前端再切换 API，避免旧入口暂时失效。
 - `GET /healthz`：存活探针，返回 `{"status": "ok"}`
 - `GET /readyz`：就绪探针（检查索引 manifest、LLM Key、Embedding 连通性、复用活跃 `MilvusClient` 与 Redis）
 - `GET /metrics`：Prometheus 监控指标（`riskagent_http_requests_total` 与 `riskagent_http_request_latency_ms`）
@@ -199,7 +215,7 @@ python -m riskagent_agenticrag.evaluation.run --label local_eval --enable-citati
 ```text
 src/riskagent_agenticrag/
   app.py                 # RiskAgentSystem 门面与路径分发
-  api/                   # FastAPI 路由、Schema 与静态前端 SPA
+  api/                   # FastAPI 路由和请求响应模型
   orchestration/         # LangGraph 状态机、节点与 Trace 收集
   rag/                   # 分块、混合检索、查询路由、CRAG、SEAL-RAG
   indexing/              # 增量索引与 Milvus Lite 存储

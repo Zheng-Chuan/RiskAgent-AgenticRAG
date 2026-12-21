@@ -9,18 +9,26 @@ from collections.abc import Callable
 
 from langchain_core.documents import Document
 
+from riskagent_agenticrag.rag.passage_scope import same_scope, source_position
+from riskagent_agenticrag.rag.request_view import lookup_form
+
 Provider = Callable[[], list[Document]]
 
 
 def plan(question: str) -> list[str]:
-    q = question.strip().rstrip("?.")
+    q = " ".join(lookup_form(question).split()).rstrip("?.？")
+    q = re.sub(r"^(?:please |could you |can you )(?=compare |contrast |define |explain )", "", q, flags=re.I)
+    q = re.sub(r"^how (?:does|do) (.+?) differ from (.+)$", r"compare \1 with \2", q, flags=re.I)
+    q = re.sub(r"^what (?:does|do) (.+?) mean$", r"define \1", q, flags=re.I)
     comparison = re.fullmatch(
-        r"(?:what (?:is|are) the differences? between|compare) (.+?) (?:and|with|vs\.?) (.+)",
+        r"(?:what (?:is|are) the differences? between|compare|contrast) (.+?) (?:and|with|versus|vs\.?) (.+)",
         q,
         re.I,
     )
     if comparison:
         a, b = comparison.groups()
+        if re.search(r"\b(?:and|or|versus|vs)\b", b, re.I):
+            return []  # An ambiguous multi-way request needs the full retrieval path.
         # Shared noun in e.g. 'short and long positions'.
         if (
             " and " in q.lower()
@@ -310,6 +318,61 @@ def _focus_direct_rules(terms: list[str], docs: list[Document]) -> list[Document
     return focused
 
 
+def role_request(question: str) -> tuple[str, str] | None:
+    """Keep the named calculation separate from the input or instrument."""
+    question = lookup_form(question)
+    match = re.fullmatch(
+        r"(?i:what is the role of|what role (?:does|do)) ([\w -]{2,65}?)"
+        r"(?i:(?: play)? in) ([\w -]{2,50})[?.]?", question.strip(),
+    )
+    if not match or re.search(r"\b(?:and|or|under|between|vs|compare|when)\b", question, re.I):
+        return None
+    return _normalize(match[1]), _normalize(match[2])
+
+
+def _role_clause(text: str, subject: str, scope: str) -> bool:
+    """A formula listing the term is not an explanation of its purpose."""
+    for clause in re.split(r"[.!?;\n]", text):
+        body = _normalize(clause)
+        if (re.search(r"(?<!\w)" + re.escape(scope) + r"(?!\w)", body)
+                and re.search(
+                    r"(?<!\w)" + re.escape(subject)
+                    + r" (?:is used to|are used to|serves? to|converts?|transforms?|"
+                    r"measures?|determines?|represents?|captures?|accounts? for|reflects?) .{8,}",
+                    body,
+                )):
+            return True
+    return False
+
+
+def _scoped_operation(text: str, term: str, scope: str, purpose: bool) -> bool:
+    """Require an explicit operation in a scoped prose passage, not a formula inventory."""
+    body = _normalize(text) + ("." if text.rstrip().endswith(".") else "")
+    if not re.search(r"(?<!\w)" + re.escape(scope) + r"(?!\w)", body):
+        return False
+    if purpose:
+        # A named factor may be expressed in the source as a verb. Require
+        # the same grammatical root and a scoped operand in one statement.
+        root = re.fullmatch(r"([a-z]{5,}) factors?", term)
+        if not root:
+            return False
+        stem = re.sub(r"ing$", "", root[1])
+        if len(stem) < 4:
+            return False
+        return any(
+            re.search(r"(?<!\w)" + re.escape(scope) + r"(?!\w)", clause)
+            and re.search(r"\b(?:is|are|equals?|represents?)\b.{0,95}\b"
+                          + re.escape(stem) + r"(?:ed|ing) [a-z]{3,}\b", clause)
+            for clause in re.split(r"[.!?;]", body)
+        )
+    return bool(re.search(
+        r"(?<!\w)" + re.escape(term)
+        + r"(?:\s*\([^)]{1,40}\))?(?::| is| means| refers to) [^.!?;]{0,70}"
+          r"\b(?:process|method|procedure|practice|test) (?:of|for|that|to) [a-z]{3,} [^.!?;]{12,}[.]",
+        body,
+    ))
+
+
 class EvidencePlanner:
     def __init__(self, docs: list[Document]):
         self.passages = [
@@ -319,6 +382,151 @@ class EvidencePlanner:
             and d.metadata.get("source")
             and d.metadata.get("chunk_id")
         ]
+
+    def chapter_context(self, question: str, docs: list[Document], k: int):
+        """A glossary list can depend on a shared setup immediately preceding its section."""
+        subjects = plan(question)
+        if len(subjects) != 1 or not re.fullmatch(r"[A-Z]{3,7}", subjects[0]):
+            return docs, None
+        if len(docs) < 2 or len(docs) > k or k < 3:
+            return docs, None
+        subject = subjects[0]
+        anchor = docs[0]
+        pos = source_position(anchor, self.passages)
+        if pos is None:
+            return docs, None
+        label = re.compile(
+            rf"\b{re.escape(subject)}\s*,\s*([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){{2,6}}):"
+        )
+        labels = {" ".join(hit.split()) for hit in label.findall(anchor.page_content[:900])}
+        if len(labels) != 1:
+            return docs, None
+        name = labels.pop().split()
+        if "".join(w[0] for w in name) != subject:
+            return docs, None
+        family = " ".join(name[1:]).casefold()
+        siblings = {}
+        for d in self.passages:
+            n = d.metadata.get("chunk_index")
+            if type(n) is not int or not pos - 10 <= n <= pos or not same_scope(anchor, d):
+                continue
+            if n in siblings or not d.page_content.strip():
+                return docs, None
+            siblings[n] = d
+        options = []
+        for n, d in siblings.items():
+            if n >= pos or not all(i in siblings for i in range(n, pos + 1)):
+                continue
+            title = d.page_content.strip().splitlines()[-1].strip().casefold()
+            if (
+                title in {family, family + "s"}
+                and len(d.page_content.split()) >= 15
+                and siblings[n + 1].page_content.strip().splitlines()[0].strip().casefold() == title
+            ):
+                options.append(d)
+        if len(options) != 1 or any(d.metadata.get("chunk_id") == options[0].metadata["chunk_id"] for d in docs):
+            return docs, None
+        if len(docs) == k and re.search(rf"\b{re.escape(subject)}\b", docs[-1].page_content):
+            return docs, None
+        from riskagent_agenticrag.llm.generate import evidence_windows
+
+        # A repeated heading at the very end can be clipped by the shared prompt
+        # budget. Use the latest slot where the source and its heading are intact.
+        # Never move the primary definition or truncate another explicit mention.
+        candidate = options[0]
+        retained = docs[:k - 1]
+        current = evidence_windows(docs)
+        protected = {
+            id(d): text for d, _, text in current
+            if d is anchor or re.search(rf"\b{re.escape(subject)}\b", text)
+        }
+        if not label.search(protected.get(id(anchor), "")):
+            return docs, None
+        for i in range(len(retained), 0, -1):
+            proposal = [*retained[:i], candidate, *retained[i:]]
+            visible = {id(d): text for d, _, text in evidence_windows(proposal)}
+            if len(visible) != len(proposal):
+                continue
+            if any(visible.get(key) != text for key, text in protected.items()):
+                continue
+            if visible[id(candidate)] == candidate.page_content.strip():
+                return proposal, candidate.metadata["chunk_id"]
+        return docs, None
+
+    def complete_operation(self, question: str, docs: list[Document], k: int):
+        """Add at most one unambiguous operating definition from the authorized snapshot."""
+        from riskagent_agenticrag.llm.generate import evidence_windows
+
+        role = role_request(question)
+        terms = plan(question)
+        parts = role or (_normalize(terms[0]).split(" in ") if len(terms) == 1 else [])
+        if len(parts) != 2 or not docs or k < 2:
+            return docs, None
+        term, scope = parts
+
+        def applies(text):
+            return _scoped_operation(text, term, scope, bool(role))
+
+        if any(applies(t) or (role and _role_clause(t, *role)) for _, _, t in evidence_windows(docs)):
+            return docs, None
+        existing = {d.metadata.get("chunk_id") for d in docs}
+        matches = [
+            d for d in self.passages
+            if d.metadata["chunk_id"] not in existing and applies(d.page_content[:900])
+        ]
+        if len(matches) != 1:
+            return docs, None
+        candidate = matches[0]
+        for d in docs:
+            if d.metadata.get("source") == candidate.metadata["source"] and any(
+                candidate.metadata.get(key) != d.metadata.get(key)
+                for key in ("snapshot_id", "document_version")
+            ):
+                return docs, None
+        # Preserve the overview and definition. Evict redundant prose from a
+        # repeated source before discarding unique evidence from another one.
+        tail = list(docs[1:k])
+        if len(tail) == k - 1:
+            removable = [i for i,d in enumerate(tail)
+                         if not _definition(d.page_content, _names(term))
+                         and not d.metadata.get("evidence_origin")
+                         and not set(d.metadata.get("indexing_sources") or []) &
+                         {"overview_phrase","compound_term","glossary_exact"}]
+            if not removable:
+                return docs, None
+            def redundant(i):
+                source = tail[i].metadata.get("source")
+                return (sum(d.metadata.get("source") == source for d in docs + [candidate]), i)
+            tail.pop(max(removable,key=redundant))
+        proposal = [docs[0], candidate, *tail]
+        if any(d is candidate and applies(t) for d, _, t in evidence_windows(proposal)):
+            return proposal, candidate.metadata["chunk_id"]
+        return docs, None
+
+    def complete_role(self, question: str, docs: list[Document], k: int):
+        """Recover a scoped purpose clause only if visible support is missing."""
+        from riskagent_agenticrag.llm.generate import evidence_windows
+
+        role = role_request(question)
+        if not role or not docs or k < 2:
+            return docs, None
+        trace = {"role": list(role), "inserted": []}
+        if any(_role_clause(t, *role) for _, _, t in evidence_windows(docs)):
+            return docs, trace
+        existing = {d.metadata.get("chunk_id") for d in docs}
+        matches = [
+            d for d in self.passages if d.metadata["chunk_id"] not in existing
+            and _role_clause(d.page_content[:900], *role)
+        ]
+        # Keep the original ranking on ambiguity, e.g. conflicting editions.
+        if len(matches) == 1:
+            candidate = matches[0]
+            proposal = [docs[0], candidate, *docs[1:]][:k]
+            if any(d is candidate and _role_clause(t, *role)
+                   for d, _, t in evidence_windows(proposal)):
+                trace["inserted"].append(candidate.metadata["chunk_id"])
+                return proposal, trace
+        return docs, trace
 
     def complete(self, terms: list[str], docs: list[Document], k: int, provider: Provider | None):
         from riskagent_agenticrag.llm.generate import evidence_windows

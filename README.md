@@ -171,8 +171,8 @@ python -m riskagent_agenticrag.cli ask --question "What is FRTB?"
 python -m riskagent_agenticrag.cli chat
 python -m riskagent_agenticrag.cli status
 
-# 启动 API 服务（含内置前端页面 http://localhost:8000/）
-python -m riskagent_agenticrag.api.server
+# 启动 API，前端单独运行，端口与统一工作台的开发代理一致
+RISK_FRONTEND_ORIGIN=http://127.0.0.1:5173 python -m uvicorn riskagent_agenticrag.api.server:app --host 127.0.0.1 --port 8001
 
 # 离线契约回归（不依赖外部 API Key，使用 hash embeddings）
 bash scripts/run_offline_regression.sh
@@ -186,7 +186,8 @@ python -m riskagent_agenticrag.evaluation.run --label local_eval --enable-citati
 
 ### 4. API 端点一览
 
-- `GET /` 与 `/static/`：合规证据链前端工作台（`src/riskagent_agenticrag/api/static/`）
+- 工作台和多轮证据页由 [RiskAgent-FrontEnd](https://github.com/Zheng-Chuan/RiskAgent-FrontEnd) 统一构建。在前端目录执行 `npm run dev` 后打开 `/ask` 或 `/tools/agentic/`。
+- `GET /` 返回 307，转到 `/tools/agentic/`。默认使用同源网关，可用 `RISK_FRONTEND_ORIGIN` 指向独立的前端服务。先更新前端再切换 API，避免旧入口暂时失效。
 - `GET /healthz`：存活探针，返回 `{"status": "ok"}`
 - `GET /readyz`：就绪探针（检查索引 manifest、LLM Key、Embedding 连通性、复用活跃 `MilvusClient` 与 Redis）
 - `GET /metrics`：Prometheus 监控指标（`riskagent_http_requests_total` 与 `riskagent_http_request_latency_ms`）
@@ -199,7 +200,7 @@ python -m riskagent_agenticrag.evaluation.run --label local_eval --enable-citati
 ```text
 src/riskagent_agenticrag/
   app.py                 # RiskAgentSystem 门面与路径分发
-  api/                   # FastAPI 路由、Schema 与静态前端 SPA
+  api/                   # FastAPI 路由和请求响应模型
   orchestration/         # LangGraph 状态机、节点与 Trace 收集
   rag/                   # 分块、混合检索、查询路由、CRAG、SEAL-RAG
   indexing/              # 增量索引与 Milvus Lite 存储

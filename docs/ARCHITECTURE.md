@@ -9,7 +9,7 @@
 | 模块 | 核心文件 | 职责 |
 |---|---|---|
 | 应用入口 | `src/riskagent_agenticrag/app.py` | `RiskAgentSystem` 门面，管理检索器缓存、多轮历史拼接与路径分发 |
-| API 与前端 | `src/riskagent_agenticrag/api/server.py`, `api/schemas.py`, `api/static/` | FastAPI 接口、限流与鉴权、Prometheus 指标、`/readyz` 与前端工作台 |
+| API 与前端入口 | `src/riskagent_agenticrag/api/server.py`, `api/schemas.py` | FastAPI 接口、限流与鉴权、Prometheus 指标、`/readyz` 与前端跳转 |
 | 编排主链 | `src/riskagent_agenticrag/orchestration/langgraph_runner.py`, `nodes.py`, `state.py`, `trace.py` | LangGraph 状态图、5 个主节点、条件边、Token 汇总与 trace 持久化 |
 | 检索与索引 | `src/riskagent_agenticrag/rag/`, `src/riskagent_agenticrag/indexing/` | 文档解析、分块、Milvus Lite 存储、BM25、查询路由、CRAG 与 SEAL-RAG |
 | 确定性门禁 | `src/riskagent_agenticrag/validators/gates.py`, `rag/agentic_primitives.py` | 段落引用绑定、Claim 构建、Refusal/Evidence/Numeric 三道门禁、注入检测 |
@@ -181,7 +181,7 @@ START
 ## 7. API 服务与 k3s 生产部署
 
 - **HTTP 接口（`api/server.py`）**：
-  - 静态前端：`GET /` 与 `/static/` 提供合规证据链 SPA（展示答案、引用、Claim、门禁状态、延迟与 Token 消耗）。
+  - `GET /` 用 307 转到 RiskAgent-FrontEnd 的 `/tools/agentic/`。证据、Claim、门禁、多轮交互和用量展示都在前端仓维护。
   - 探针与监控：`GET /healthz`、`GET /readyz`（复用 `system._retriever` 持有的活跃 `MilvusClient` 避免 Milvus Lite 文件锁冲突）、`GET /metrics`。
   - 业务接口：`POST /v1/ask`、`POST /v1/chat`、`GET /v1/llm/usage`，支持 `X-API-Key` / Bearer 鉴权及代理头感知限流（`X-Forwarded-For` / `X-Real-IP`）。
 - **k3s 部署架构（`deploy/k8s/`）**：

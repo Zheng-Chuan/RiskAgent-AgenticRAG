@@ -42,7 +42,7 @@
 | FR-5 | 结构化证据链输出与确定性三道门禁（`Refusal`、`Evidence`、`Numeric`）及间接注入检测（`prompt_injection_detected`） | `validators/gates.py`, `rag/agentic_primitives.py`, `llm/generate.py` |
 | FR-6 | 可选实验性 Agentic 模式（6 个检索/风控工具、RRF 跨工具合并、1 轮门禁自修复），默认关闭 | `agents/agentic_rag_runner.py`, `retrieval_tools.py` |
 | FR-7 | 分层评测与阈值门禁（`qrels` `chunk_id` 检索评测、句级忠实度、数字/术语一致性、Bootstrap CI） | `evaluation/run.py`, `thresholds.py`, `config/eval_thresholds.json` |
-| FR-8 | FastAPI 服务、鉴权限流、Prometheus 监控、合规证据链前端工作台与 k3s 部署 | `api/server.py`, `api/static/`, `deploy/k8s/` |
+| FR-8 | FastAPI 服务、鉴权限流、Prometheus 监控、合规证据链接口与 k3s 部署 | `api/server.py`, `deploy/k8s/` |
 
 ---
 

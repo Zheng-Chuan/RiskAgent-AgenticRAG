@@ -17,13 +17,17 @@ from riskagent_agenticrag.artifacts.storage import save_artifact
 from riskagent_agenticrag.config.settings import settings
 from riskagent_agenticrag.llm.generate import get_last_token_usage
 from riskagent_agenticrag.observability.persistence import cleanup_traces, save_trace
-from riskagent_agenticrag.orchestration.state import AgenticState
+from riskagent_agenticrag.orchestration.retrieval_policy import ReviewPlan, retrieval_input
+from riskagent_agenticrag.orchestration.state import (
+    AgenticState,  # noqa: TCH001 - LangGraph resolves node annotations at runtime
+)
 from riskagent_agenticrag.orchestration.trace import (
     _doc_trace_row,
     _ensure_trace,
     _trace_node_end,
     _trace_node_start,
     _trace_retrieval_diag,
+    _trace_self_grade,
 )
 from riskagent_agenticrag.rag import agentic_primitives
 from riskagent_agenticrag.rag.evidence_budget import EvidenceBudget
@@ -97,7 +101,7 @@ def _infer_retriever_k(retriever: Any) -> int:
         if base is not None:
             return _infer_retriever_k(base)
     except Exception:  # noqa: BLE001
-        pass
+        logger.debug("Retriever limit unavailable, using default")
     return 8
 
 
@@ -121,7 +125,7 @@ def _invoke_without_fanout(retriever: Any, query: str) -> list[Any]:
         if hybrid is not None and hasattr(hybrid, "invoke"):
             return list(hybrid.invoke(query))
     except Exception:  # noqa: BLE001
-        pass  # 下钻失败 (例如 mock 检索器不可迭代) 时退回原检索器
+        logger.debug("Hybrid retrieval unavailable, using the outer retriever")
     return list(retriever.invoke(query))
 
 
@@ -153,13 +157,12 @@ def node_rewrite(state: AgenticState) -> AgenticState:
 
     if complexity.needs_rewrite:
         rewritten = agentic_primitives.rewrite_query(question)
-        token_usage = get_last_token_usage()
         rationale = "rewrite user question for retrieval"
     else:
         # 简单查询跳过 rewrite, 直接用原始 question 作为 current_query
         rewritten = question
-        token_usage = get_last_token_usage()
         rationale = f"targ_skip_rewrite:{complexity.reason}"
+    token_usage = get_last_token_usage()
 
     if scoped_query(question, rewritten) != rewritten:
         rewritten = question
@@ -180,37 +183,34 @@ def node_rewrite(state: AgenticState) -> AgenticState:
     return state
 
 
-# ---------------------------------------------------------------------------
-# Node: retrieve_and_critique (含 Self-RAG 文档评分)
-# ---------------------------------------------------------------------------
+def _record_retrieval_stats(state: AgenticState, retriever: Any) -> None:
+    """A missing diagnostic must never cause another retrieval attempt."""
+    try:
+        if not hasattr(retriever, "debug_stats"):
+            return
+        stats = retriever.debug_stats()
+        if not isinstance(stats, dict):
+            return
+        _trace_retrieval_diag(state, stats)
+        active_model = str(_nested_debug_value(stats, "active_reranker_model") or "").strip()
+        if active_model:
+            state["active_reranker_model"] = active_model
+        status = str(_nested_debug_value(stats, "reranker_status") or "").strip()
+        if status:
+            state["reranker_status"] = status
+    except Exception:
+        return
 
-def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
-    """Node: retrieve docs and critique quality."""
-    start_ms = _trace_node_start(
-        state,
-        "retrieve_and_critique",
-        {
-            "round": int(state.get("current_round", 0) + 1),
-            "current_query": state.get("current_query", ""),
-        },
-    )
+
+def _retrieve(state: AgenticState, round_number: int) -> list[Any]:
+    """Consume a correction at most once, then trace candidates before tool enrichment."""
     retriever = state["retriever"]
-    current_query = state["current_query"]
     question = state["question"]
-    max_rounds = state["max_rounds"]
-    current_round = state.get("current_round", 0)
-
-    retrieval_query = current_query
-    if (
-        int(current_round) == 0
-        and (state.get("query_complexity") or {}).get("level") == "moderate"
-        and str(question or "").strip()
-    ):
-        retrieval_query = str(question).strip()
-
+    level = (state.get("query_complexity") or {}).get("level")
+    retrieval_query = retrieval_input(question, state["current_query"], round_number - 1, level)
     # 优先复用 revise_query 已预取的结果, 避免重复检索
     prefetched = state.pop("_prefetched_docs", None)
-    complexity_level = str((state.get("query_complexity") or {}).get("level") or "").strip().lower()
+    complexity_level = str(level or "").strip().lower()
     skip_fanout_for_moderate = (
         os.getenv("RISKAGENT_SKIP_FANOUT_FOR_MODERATE", "true").strip().lower()
         in {"1", "true", "yes", "on"}
@@ -231,26 +231,15 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
 
     if isinstance(retriever, AdvancedIndexRetriever):
         paths = list(state.get("candidate_paths") or [])
-        paths.append(candidate_path(question, retrieval_query, docs, int(current_round + 1)))
+        paths.append(candidate_path(question, retrieval_query, docs, round_number))
         state["candidate_paths"] = paths
+    _record_retrieval_stats(state, retriever)
+    return docs
 
-    # 检索诊断埋点: 从 retriever 的 debug_stats 提取诊断信息写入 trace
-    try:
-        if hasattr(retriever, "debug_stats"):
-            debug_stats = retriever.debug_stats()
-            if isinstance(debug_stats, dict):
-                _trace_retrieval_diag(state, debug_stats)
-                # 实际生效的 reranker 模型透传到 state, 供最终节点写 retriever_version
-                # (环境变量名在远程 fallback 场景下与实际模型不符, 不能作为唯一来源)
-                active_model = str(_nested_debug_value(debug_stats, "active_reranker_model") or "").strip()
-                if active_model:
-                    state["active_reranker_model"] = active_model
-                reranker_status = str(_nested_debug_value(debug_stats, "reranker_status") or "").strip()
-                if reranker_status:
-                    state["reranker_status"] = reranker_status
-    except Exception:
-        pass  # 检索诊断采集失败不影响主流程
 
+def _with_numeric_evidence(state: AgenticState, docs: list[Any], round_number: int) -> list[Any]:
+    """Numeric tools contribute evidence on success and a trace on either outcome."""
+    question = state["question"]
     tool_traces = list(state.get("tool_traces") or [])
     tool_request = extract_structured_request(
         question=question,
@@ -273,7 +262,7 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
         decision_log = state.get("decision_log", [])
         decision_log.append(
             {
-                "step_id": f"numeric_tool_round_{int(current_round + 1)}",
+                "step_id": f"numeric_tool_round_{round_number}",
                 "agent": "RiskTool",
                 "rationale": "numeric risk question matched structured desk exposure pattern",
                 "chosen": str(getattr(tool_trace, "tool_name", "monitor_desk_exposure")),
@@ -282,120 +271,23 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
         )
         state["decision_log"] = decision_log
     state["tool_traces"] = tool_traces
+    return docs
 
-    self_rag_enabled = os.getenv("RISKAGENT_SELF_RAG", "true").lower().strip() in {"true", "1", "yes"}
-    self_sufficient = False
-    if self_rag_enabled:
-        g = grade_docs_crag(question=question, docs=docs)
-        self_sufficient = bool(g.sufficient)
-        debug = state.get("debug") or {}
-        self_rag = debug.get("self_rag")
-        if not isinstance(self_rag, dict):
-            self_rag = {"enabled": True, "rounds": []}
-        rounds = self_rag.get("rounds")
-        if not isinstance(rounds, list):
-            rounds = []
-        rounds.append(
-            {
-                "round": int(current_round + 1),
-                "query": str(current_query),
-                "grade": {
-                    "sufficient": bool(g.sufficient),
-                    "reason": str(g.reason),
-                    "top_isrel": float(g.top_isrel),
-                    "avg_isrel": float(g.avg_isrel),
-                    "question_type": str(getattr(g, "question_type", "default")),
-                    "query_coverage": float(getattr(g, "query_coverage", 0.0)),
-                    "claim_coverage": float(getattr(g, "claim_coverage", 0.0)),
-                    "crag_tier": str(getattr(g, "crag_tier", "sufficient")),
-                    "source_diversity": int(getattr(g, "source_diversity", 0)),
-                    "parent_diversity": int(getattr(g, "parent_diversity", 0)),
-                    "numeric_evidence": bool(getattr(g, "numeric_evidence", False)),
-                    "docs": [gd.__dict__ for gd in g.grades],
-                },
-            }
-        )
-        self_rag["rounds"] = rounds
-        debug["self_rag"] = self_rag
-        state["debug"] = debug
 
-        decision_log = state.get("decision_log", [])
-        decision_log.append(
-            {
-                "step_id": f"self_rag_grade_docs_round_{int(current_round + 1)}",
-                "agent": "SelfRAG",
-                "rationale": str(g.reason),
-                "chosen": str(getattr(g, "crag_tier", "sufficient" if g.sufficient else "insufficient")),
-                "alternatives": [
-                    f"top_isrel={g.top_isrel:.3f}",
-                    f"claim_coverage={float(getattr(g, 'claim_coverage', 0.0)):.3f}",
-                    f"coverage={float(getattr(g, 'query_coverage', 0.0)):.3f}",
-                    f"type={str(getattr(g, 'question_type', 'default'))}",
-                ],
-            }
-        )
-        state["decision_log"] = decision_log
+def _budget(state: AgenticState) -> EvidenceBudget:
+    budget = state.get("evidence_budget")
+    if budget is None:
+        budget = EvidenceBudget(capacity=_seal_rag_capacity())
+        state["evidence_budget"] = budget
+    return budget
 
-    next_round = current_round + 1
-    can_continue = next_round < max_rounds
-    critique_sufficient = False
-    improved_query = ""
-    token_usage = {"prompt_tokens": 0, "completion_tokens": 0}
 
-    if not self_rag_enabled:
-        if can_continue:
-            critique_sufficient, improved_query, critique_reason = agentic_primitives.critique_retrieval(question, docs)
-            token_usage = get_last_token_usage()
-        else:
-            critique_reason = "max_rounds_reached"
-    elif self_sufficient and can_continue:
-        # 只有评审结果能改变决策时才调用 LLM: CRAG 判定 sufficient 时默认停止,
-        # 评审若认为不足则继续检索 (revise_query 走 plain_revise 使用 improved_query).
-        critique_sufficient, improved_query, critique_reason = agentic_primitives.critique_retrieval(question, docs)
-        token_usage = get_last_token_usage()
-    else:
-        # CRAG 判定 insufficient / irrelevant 时决策已是"继续检索", 且 revise_query
-        # 走 rewrite_and_retrieve / expand_topk 而不使用 improved_query,
-        # 评审结果无法改变任何决策, 因此跳过以省掉一次 LLM 调用.
-        critique_sufficient = bool(self_sufficient)
-        critique_reason = str(getattr(g, "reason", "self_rag_deterministic"))
-
-    # CRAG 三档决策 (FR-10): 根据 crag_tier 设置 should_continue 和 failure_reason.
-    # - sufficient: 停止循环进入合成 (LLM 评审认为不足时继续)
-    # - insufficient: 触发重写查询再检索 (rewrite_and_retrieve)
-    # - irrelevant: 触发扩大 top_k 降级 (expand_topk)
-    # self_rag 关闭时保持原有二档逻辑 (仅用 LLM critique), 不设置 CRAG failure_reason.
-    crag_failure_reason: dict[str, Any] | None = None
-    if self_rag_enabled:
-        crag_tier = str(getattr(g, "crag_tier", "sufficient"))
-        if self_sufficient:
-            # sufficient 档: 默认停止; LLM 评审认为不足时继续检索
-            should_continue = can_continue and not critique_sufficient
-        elif crag_tier == "irrelevant":
-            # irrelevant 档: 扩大 top_k 放宽过滤, 仍受 max_rounds 约束避免死循环
-            should_continue = can_continue
-            crag_failure_reason = {"reason": "crag_irrelevant", "action": "expand_topk"}
-        else:
-            # insufficient 档: 重写查询再检索, 仍受 max_rounds 约束
-            should_continue = can_continue
-            crag_failure_reason = {"reason": "crag_insufficient", "action": "rewrite_and_retrieve"}
-    else:
-        # self_rag 关闭: 保持原有二档逻辑
-        retrieval_sufficient = bool(critique_sufficient)
-        should_continue = (not retrieval_sufficient) and can_continue
-
-    # SEAL-RAG (RFC-001 FR-12): 固定容量证据集, 新证据替换最弱的, 抑制 context dilution.
-    # 每轮检索的 docs 不再直接覆盖 state["docs"], 而是合并进 budget, 跨轮次保留高分证据.
-    # try/except 保护: 任何异常都回退到直接使用本轮 docs, 不破坏主流程.
+def _merge_evidence(state: AgenticState, docs: list[Any], next_round: int) -> int:
+    """Merge scored documents across rounds. A budget failure keeps this pass intact."""
     seal_replacements = 0
-    seal_stats: dict[str, Any] = {}
     seal_error: str | None = None
     try:
-        budget = state.get("evidence_budget")
-        if budget is None:
-            # 第一轮 (current_round == 0) 创建 budget, 后续轮次复用并 merge
-            budget = EvidenceBudget(capacity=_seal_rag_capacity())
-            state["evidence_budget"] = budget
+        budget = _budget(state)
         # 逐个 add 以保留每个 doc 的真实来源 (同批 docs 可能含 tool 产出的 unknown 来源)
         for d in docs:
             score, src = _extract_doc_score(d)
@@ -429,13 +321,56 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
         _seal_rag_capacity(),
         f" error={seal_error}" if seal_error else "",
     )
+    return seal_replacements
 
+
+def _self_rag_enabled() -> bool:
+    return os.getenv("RISKAGENT_SELF_RAG", "true").lower().strip() in {"true", "1", "yes"}
+
+
+def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
+    """Run one retrieval pass. Grade this pass, then merge it into cumulative evidence."""
+    next_round = state.get("current_round", 0) + 1
+    start_ms = _trace_node_start(
+        state,
+        "retrieve_and_critique",
+        {"round": int(next_round), "current_query": state.get("current_query", "")},
+    )
+    question = state["question"]
+    current_query = state["current_query"]
+    max_rounds = state["max_rounds"]
+    docs = _retrieve(state, next_round)
+    docs = _with_numeric_evidence(state, docs, next_round)
+
+    sufficient = None
+    tier = ""
+    grade = None
+    if _self_rag_enabled():
+        grade = grade_docs_crag(question=question, docs=docs)
+        sufficient = bool(grade.sufficient)
+        _trace_self_grade(state, grade, current_query, next_round)
+        tier = str(getattr(grade, "crag_tier", "sufficient"))
+
+    plan = ReviewPlan(next_round < max_rounds, sufficient, tier)
+    improved_query = ""
+    token_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+    if plan.needs_critique:
+        critique_sufficient, improved_query, critique_reason = agentic_primitives.critique_retrieval(question, docs)
+        token_usage = get_last_token_usage()
+    else:
+        critique_sufficient = bool(sufficient)
+        critique_reason = (
+            str(getattr(grade, "reason", "self_rag_deterministic"))
+            if grade is not None else "max_rounds_reached"
+        )
+    should_continue = plan.continue_after(critique_sufficient=critique_sufficient)
+    seal_replacements = _merge_evidence(state, docs, next_round)
     state["critique_reason"] = critique_reason
     state["improved_query"] = improved_query
     state["should_continue"] = should_continue
     state["current_round"] = next_round
     # failure_reason 携带 CRAG action, 供 node_revise_query 选择降级策略
-    state["failure_reason"] = crag_failure_reason
+    state["failure_reason"] = plan.correction
 
     decision_log = state.get("decision_log", [])
     decision_log.append({
@@ -448,9 +383,7 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
     state["decision_log"] = decision_log
 
     snippet_chars = int(os.getenv("RISKAGENT_TRACE_SNIPPET_CHARS", "240"))
-    doc_refs: list[dict[str, Any]] = []
-    for d in docs[:8]:
-        doc_refs.append(_doc_trace_row(d, snippet_chars=snippet_chars))
+    doc_refs = [_doc_trace_row(d, snippet_chars=snippet_chars) for d in docs[:8]]
     _trace_node_end(
         state,
         "retrieve_and_critique",
@@ -469,9 +402,41 @@ def node_retrieve_and_critique(state: AgenticState) -> AgenticState:
     return state
 
 
-# ---------------------------------------------------------------------------
-# Node: revise_query
-# ---------------------------------------------------------------------------
+def _revise(state: AgenticState, question: str, current_query: str) -> tuple[str, str, dict[str, int]]:
+    """Only successful corrections may seed the next pass. Record the action taken."""
+    fallback = str(state.get("improved_query", "")).strip() or question
+    retriever = state.get("retriever")
+    failure = state.get("failure_reason")
+    action = str(failure.get("action") or "") if isinstance(failure, dict) else ""
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
+    if retriever is None or action not in ("expand_topk", "rewrite_and_retrieve"):
+        return fallback, "plain_revise", usage
+
+    try:
+        if action == "expand_topk":
+            from riskagent_agenticrag.rag.crag_strategies import expand_retrieval
+
+            docs = expand_retrieval(
+                retriever=retriever, query=current_query, current_k=_infer_retriever_k(retriever)
+            )
+            query = current_query
+        else:
+            from riskagent_agenticrag.rag.crag_strategies import rewrite_and_retrieve
+
+            query, docs = rewrite_and_retrieve(
+                retriever=retriever,
+                question=question,
+                previous_query=current_query,
+                docs_count=len(state.get("docs") or []),
+            )
+            usage = get_last_token_usage()
+        if docs:
+            state["docs"] = docs
+            state["_prefetched_docs"] = docs
+    except Exception:
+        return fallback, f"{action}_fallback", usage
+    return query, action, usage
+
 
 def node_revise_query(state: AgenticState) -> AgenticState:
     """Node: revise query based on critique."""
@@ -481,73 +446,10 @@ def node_revise_query(state: AgenticState) -> AgenticState:
         {"current_query": state.get("current_query", ""), "improved_query": state.get("improved_query", "")},
     )
 
-    # SEAL-RAG (FR-12): 确保 evidence_budget 已初始化 (兜底).
-    # 实际的 merge 发生在 retrieve_and_critique 节点; 这里只在缺失时创建空 budget,
-    # 保证后续轮次 retrieve_and_critique 一定能拿到一个可用的 budget 实例.
-    if state.get("evidence_budget") is None:
-        state["evidence_budget"] = EvidenceBudget(capacity=_seal_rag_capacity())
-
+    _budget(state)
     question = state["question"]
     current_query = state["current_query"]
-    improved_query = str(state.get("improved_query", "")).strip()
-    retriever = state.get("retriever")
-
-    # CRAG (FR-10): 读取 failure_reason 中的 action, 选择对应的降级策略.
-    # - expand_topk: irrelevant 档, 扩大 top_k 放宽过滤重新检索
-    # - rewrite_and_retrieve: insufficient 档, 重写查询再检索
-    # 其它情况 (含 failure_reason 为 None) 走普通 revise: 用 improved_query 或 question.
-    # 所有 CRAG 分支都用 try/except 包裹, 失败回退到普通 revise.
-    failure_reason = state.get("failure_reason")
-    action = ""
-    if isinstance(failure_reason, dict):
-        action = str(failure_reason.get("action") or "")
-
-    next_query = improved_query or question
-    crag_action_taken = "plain_revise"  # 记录实际执行的 action, 便于 decision_log 追溯
-    token_usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
-
-    if action == "expand_topk" and retriever is not None:
-        # irrelevant 档降级: 扩大 top_k 重新检索
-        try:
-            from riskagent_agenticrag.rag.crag_strategies import expand_retrieval
-            current_k = _infer_retriever_k(retriever)
-            expanded_docs = expand_retrieval(
-                retriever=retriever,
-                query=current_query,
-                current_k=current_k,
-            )
-            # 保持原 query (只是扩大了 k), 下一轮 retrieve_and_critique 会用调大后的 k 重新检索
-            next_query = current_query
-            if expanded_docs:
-                state["docs"] = expanded_docs
-                state["_prefetched_docs"] = expanded_docs
-            crag_action_taken = "expand_topk"
-        except Exception:  # noqa: BLE001
-            # 降级失败, 回退到普通 revise
-            next_query = improved_query or question
-            crag_action_taken = "expand_topk_fallback"
-    elif action == "rewrite_and_retrieve" and retriever is not None:
-        # insufficient 档降级: 重写查询再检索
-        try:
-            from riskagent_agenticrag.rag.crag_strategies import rewrite_and_retrieve
-            new_query, new_docs = rewrite_and_retrieve(
-                retriever=retriever,
-                question=question,
-                previous_query=current_query,
-                docs_count=len(state.get("docs") or []),
-            )
-            next_query = new_query
-            # rewrite_and_retrieve 内部调用了 LLM 改写查询, 采集真实用量避免 total_token_usage 漏算
-            token_usage = get_last_token_usage()
-            if new_docs:
-                state["docs"] = new_docs
-                state["_prefetched_docs"] = new_docs
-            crag_action_taken = "rewrite_and_retrieve"
-        except Exception:  # noqa: BLE001
-            # 降级失败, 回退到普通 revise
-            next_query = improved_query or question
-            crag_action_taken = "rewrite_and_retrieve_fallback"
-
+    next_query, crag_action_taken, token_usage = _revise(state, question, current_query)
     next_query = scoped_query(question, next_query)
     state["current_query"] = next_query
 
@@ -575,58 +477,68 @@ def node_revise_query(state: AgenticState) -> AgenticState:
 # Node: synthesize_answer
 # ---------------------------------------------------------------------------
 
+def _record_supplement(state: AgenticState, docs: list[Any], kind: str, chunk: str) -> None:
+    """Only insertions remaining in the visible window count towards coverage."""
+    from riskagent_agenticrag.llm.generate import evidence_windows
+
+    trace = state.get("evidence_search") or {}
+    trace[kind] = chunk
+    if kind == "operation":
+        trace.setdefault("inserted", []).append(chunk)
+        inserted = trace["inserted"]
+    else:
+        inserted = [*trace.get("inserted", []), chunk]
+    visible = [d.metadata["chunk_id"] for d, _, _ in evidence_windows(docs)]
+    trace["visible_ids"] = visible
+    trace["inserted"] = [cid for cid in inserted if cid in visible]
+    state["evidence_search"] = trace
+
+
+def _complete_evidence(state: AgenticState, question: str) -> list[Any]:
+    """Supplement the original subject after ranking so low-score anchors survive."""
+    from riskagent_agenticrag.rag.advanced_index_retriever import AdvancedIndexRetriever
+
+    docs = state["docs"]
+    retriever = state.get("retriever")
+    if not isinstance(retriever, AdvancedIndexRetriever) or state.get("tool_traces"):
+        return docs
+    if docs:
+        docs = retriever.ground_original_question(question, docs)
+    planner = None
+    if hasattr(retriever, "evidence_planner"):
+        planner = retriever.evidence_planner
+        if state.get("subjects"):
+            docs, search = planner.complete(
+                state["subjects"], docs, retriever.evidence_limit, retriever.evidence_provider
+            )
+            state["evidence_search"] = search
+        else:
+            docs, search = planner.complete_role(question, docs, retriever.evidence_limit)
+            if search:
+                state["evidence_search"] = search
+    if planner and hasattr(planner, "complete_operation"):
+        docs, operation = planner.complete_operation(question, docs, retriever.evidence_limit)
+        if operation:
+            _record_supplement(state, docs, "operation", operation)
+    if planner and hasattr(planner, "chapter_context"):
+        docs, chapter = planner.chapter_context(question, docs, retriever.evidence_limit)
+        if chapter:
+            _record_supplement(state, docs, "chapter", chapter)
+    if state.get("candidate_paths"):
+        trace = state.get("evidence_search") or {}
+        trace["candidate_paths"] = state["candidate_paths"]
+        trace["structural_lookup"] = lookup_form(question) != question.strip()
+        trace["selected_ids"] = [d.metadata.get("chunk_id") for d in docs]
+        state["evidence_search"] = trace
+    state["docs"] = docs
+    return docs
+
+
 def node_synthesize_answer(state: AgenticState) -> AgenticState:
     """Node: synthesize final pure-RAG answer with citations."""
     start_ms = _trace_node_start(state, "synthesize_answer", {"docs_count": len(state.get("docs") or [])})
     question = state["question"]
-    docs = state["docs"]
-
-    # Apply the original subject after all rounds and SEAL ranking. A glossary
-    # entry has no reranker score and would otherwise be evicted during merging.
-    from riskagent_agenticrag.rag.advanced_index_retriever import AdvancedIndexRetriever
-
-    retriever = state.get("retriever")
-    if isinstance(retriever, AdvancedIndexRetriever) and not state.get("tool_traces"):
-        if docs:
-            docs = retriever.ground_original_question(question, docs)
-        if state.get("subjects") and hasattr(retriever, "evidence_planner"):
-            docs, search = retriever.evidence_planner.complete(
-                state["subjects"], docs, retriever._config.final_k, retriever.evidence_provider
-            )
-            state["evidence_search"] = search
-        elif hasattr(retriever, "evidence_planner"):
-            docs, search = retriever.evidence_planner.complete_role(
-                question, docs, retriever._config.final_k
-            )
-            if search:
-                state["evidence_search"] = search
-        planner = getattr(retriever, "evidence_planner", None)
-        if planner and hasattr(planner, "complete_operation"):
-            docs, operation = planner.complete_operation(question, docs, retriever._config.final_k)
-            if operation:
-                trace = state.get("evidence_search") or {}
-                trace["operation"] = operation
-                trace.setdefault("inserted", []).append(operation)
-                from riskagent_agenticrag.llm.generate import evidence_windows
-                trace["visible_ids"] = [d.metadata["chunk_id"] for d, _, _ in evidence_windows(docs)]
-                trace["inserted"] = [cid for cid in trace["inserted"] if cid in trace["visible_ids"]]
-                state["evidence_search"] = trace
-        if planner and hasattr(planner, "chapter_context"):
-            docs, chapter = planner.chapter_context(question, docs, retriever._config.final_k)
-            if chapter:
-                from riskagent_agenticrag.llm.generate import evidence_windows
-                trace = state.get("evidence_search") or {}
-                trace["chapter"] = chapter
-                trace["visible_ids"] = [d.metadata["chunk_id"] for d, _, _ in evidence_windows(docs)]
-                trace["inserted"] = [x for x in [*trace.get("inserted", []), chapter] if x in trace["visible_ids"]]
-                state["evidence_search"] = trace
-        if state.get("candidate_paths"):
-            trace = state.get("evidence_search") or {}
-            trace["candidate_paths"] = state["candidate_paths"]
-            trace["structural_lookup"] = lookup_form(question) != question.strip()
-            trace["selected_ids"] = [d.metadata.get("chunk_id") for d in docs]
-            state["evidence_search"] = trace
-        state["docs"] = docs
+    docs = _complete_evidence(state, question)
 
     # TARG (FR-11): simple 查询跳过检索时 docs 为空, 用 LLM 自身知识直接回答.
     # 非 simple 查询仍走检索 grounded 合成 (docs 为空时 synthesize_answer 会生成拒答报告).
@@ -637,26 +549,11 @@ def node_synthesize_answer(state: AgenticState) -> AgenticState:
         in {"1", "true", "yes", "on"}
     )
     use_fast_synth = fast_non_complex and complexity_level != "complex"
+    options = {"use_fast_model": True} if use_fast_synth else {}
     if qc.get("level") == "simple" and not docs:
-        if use_fast_synth:
-            answer = agentic_primitives.synthesize_answer_from_model_knowledge(
-                question=question,
-                use_fast_model=True,
-            )
-        else:
-            answer = agentic_primitives.synthesize_answer_from_model_knowledge(question=question)
+        answer = agentic_primitives.synthesize_answer_from_model_knowledge(question=question, **options)
     else:
-        if use_fast_synth:
-            answer = agentic_primitives.synthesize_answer(
-                question=question,
-                docs=docs,
-                use_fast_model=True,
-            )
-        else:
-            answer = agentic_primitives.synthesize_answer(
-                question=question,
-                docs=docs,
-            )
+        answer = agentic_primitives.synthesize_answer(question=question, docs=docs, **options)
 
     # 收集 token 用量 (synthesize_answer 内部调用了 LLM)
     token_usage = get_last_token_usage()
@@ -735,102 +632,14 @@ def _appeal_enabled() -> bool:
 # Node: validate_and_save (含 LLM 申诉 + Self-RAG 生成评分 + artifact 落盘)
 # ---------------------------------------------------------------------------
 
-def node_validate_and_save(state: AgenticState) -> AgenticState:
-    """Node: validate response and save artifact (with LLM appeal mechanism)."""
-    start_ms = _trace_node_start(state, "validate_and_save", {"request_id": state.get("request_id", "")})
+def _persist_delivery(state: AgenticState, debug_info: dict[str, Any]) -> None:
+    """Save both public and structured artifacts after the authorization recheck."""
     answer = state["answer"]
+    claims = state["claims"]
     docs = state["docs"]
-
-    evidence_set = agentic_primitives.build_evidence_set_from_docs(docs, include_text=True)
-    claims = agentic_primitives.build_claims_from_answer(
-        answer,
-        evidence_set=evidence_set,
-    )
-
-    failure_reason = validate_response(
-        report=answer,
-        claims=claims,
-        evidence_set=evidence_set,
-        tool_traces=list(state.get("tool_traces") or []),
-        docs=docs,
-        require_numeric_backing=should_require_numeric_backing(
-            question=state.get("question", ""),
-        ),
-    )
-
-    appeal_enabled = _appeal_enabled()
-
-    # 初始化 token 用量
-    token_usage: dict[str, int] | None = None
-
-    # 中文注释: 只有显式开启时才允许 appeal 修改 gate 结果.
-    if failure_reason is not None and appeal_enabled:
-        appeal_result = _llm_appeal_failure(
-            question=state.get("question", ""),
-            answer=answer,
-            failure_reason=failure_reason,
-            evidence_set=evidence_set,
-        )
-
-        # 收集 token 用量 (LLM 申诉内部调用了 LLM)
-        token_usage = get_last_token_usage()
-
-        if appeal_result.get("is_false_positive", False):
-            failure_reason["appealed"] = True
-            failure_reason["appeal_reason"] = appeal_result.get("reason", "")
-            failure_reason["category"] = f"appealed_{failure_reason.get('category', 'unknown')}"
-            failure_reason = None
-        else:
-            failure_reason["appealed"] = False
-            failure_reason["appeal_reason"] = appeal_result.get("reason", "")
-            if appeal_result.get("suggested_fix"):
-                failure_reason["suggested_fix"] = appeal_result.get("suggested_fix")
-
-    search = state.get("evidence_search") or {}
-    if search.get("snapshot"):
-        from riskagent_agenticrag.rag.evidence_plan import snapshot
-
-        provider = state["retriever"].evidence_provider
-        if provider is None or snapshot(provider()) != search["snapshot"]:
-            raise PermissionError("Evidence authorization or version changed during generation")
-    status = "ok" if failure_reason is None else "failed"
-    state["status"] = status
-    state["failure_reason"] = failure_reason
-    state["claims"] = claims
-    state["evidence_set"] = evidence_set
-
-    prior_debug = state.get("debug") or {}
-    if not isinstance(prior_debug, dict):
-        prior_debug = {}
-    debug_info: dict[str, Any] = {
-        **prior_debug,
-        "evidence_search": search,
-        "final_query": state["current_query"],
-        "critique_reason": state.get("critique_reason", ""),
-        "pipeline_mode": "rag_with_risk_tools",
-        "llm_appeal_enabled": appeal_enabled,
-        "tool_traces_count": len(state.get("tool_traces") or []),
-    }
-    self_rag_enabled = os.getenv("RISKAGENT_SELF_RAG", "true").lower().strip() in {"true", "1", "yes"}
-    if self_rag_enabled:
-        gen = grade_generation(failure_reason=failure_reason)
-        self_rag = (state.get("debug") or {}).get("self_rag")
-        if not isinstance(self_rag, dict):
-            self_rag = {"enabled": True, "rounds": []}
-        self_rag["generation"] = gen
-        debug_info["self_rag"] = self_rag
-        decision_log = state.get("decision_log", [])
-        decision_log.append(
-            {
-                "step_id": "self_rag_grade_generation",
-                "agent": "SelfRAG",
-                "rationale": str(gen.get("message") or ""),
-                "chosen": "ok" if bool(gen.get("ok")) else "fail",
-                "alternatives": [str(gen.get("category") or "")],
-            }
-        )
-        state["decision_log"] = decision_log
-
+    evidence_set = state["evidence_set"]
+    status = state["status"]
+    failure_reason = state["failure_reason"]
     request_id = str(state.get("request_id") or str(uuid.uuid4()))
     state["request_id"] = request_id
     request_data = {
@@ -905,7 +714,7 @@ def node_validate_and_save(state: AgenticState) -> AgenticState:
             if deleted > 0:
                 debug_info.setdefault("trace_cleanup", {})["deleted"] = deleted
         except Exception:
-            pass  # 清理失败不影响主流程
+            logger.debug("Trace cleanup unavailable")
     except Exception as e:
         debug_info["artifact_error"] = str(e)
 
@@ -914,6 +723,105 @@ def node_validate_and_save(state: AgenticState) -> AgenticState:
     debug_info["model_id"] = str(settings.llm.model or "")
     debug_info["prompt_version"] = str(os.getenv("RISKAGENT_PROMPT_VERSION", "v1"))
     state["debug"] = debug_info
+
+
+def node_validate_and_save(state: AgenticState) -> AgenticState:
+    """Node: validate response and save artifact (with LLM appeal mechanism)."""
+    start_ms = _trace_node_start(state, "validate_and_save", {"request_id": state.get("request_id", "")})
+    answer = state["answer"]
+    docs = state["docs"]
+
+    evidence_set = agentic_primitives.build_evidence_set_from_docs(docs, include_text=True)
+    claims = agentic_primitives.build_claims_from_answer(
+        answer,
+        evidence_set=evidence_set,
+    )
+
+    failure_reason = validate_response(
+        report=answer,
+        claims=claims,
+        evidence_set=evidence_set,
+        tool_traces=list(state.get("tool_traces") or []),
+        docs=docs,
+        require_numeric_backing=should_require_numeric_backing(
+            question=state.get("question", ""),
+        ),
+    )
+
+    appeal_enabled = _appeal_enabled()
+
+    # 初始化 token 用量
+    token_usage: dict[str, int] | None = None
+
+    # 中文注释: 只有显式开启时才允许 appeal 修改 gate 结果.
+    if failure_reason is not None and appeal_enabled:
+        appeal_result = _llm_appeal_failure(
+            question=state.get("question", ""),
+            answer=answer,
+            failure_reason=failure_reason,
+            evidence_set=evidence_set,
+        )
+
+        # 收集 token 用量 (LLM 申诉内部调用了 LLM)
+        token_usage = get_last_token_usage()
+
+        if appeal_result.get("is_false_positive", False):
+            failure_reason["appealed"] = True
+            failure_reason["appeal_reason"] = appeal_result.get("reason", "")
+            failure_reason["category"] = f"appealed_{failure_reason.get('category', 'unknown')}"
+            failure_reason = None
+        else:
+            failure_reason["appealed"] = False
+            failure_reason["appeal_reason"] = appeal_result.get("reason", "")
+            if appeal_result.get("suggested_fix"):
+                failure_reason["suggested_fix"] = appeal_result.get("suggested_fix")
+
+    search = state.get("evidence_search") or {}
+    if search.get("snapshot"):
+        from riskagent_agenticrag.rag.evidence_plan import snapshot
+
+        provider = state["retriever"].evidence_provider
+        if provider is None or snapshot(provider()) != search["snapshot"]:
+            message = "Evidence authorization or version changed during generation"
+            raise PermissionError(message)
+    status = "ok" if failure_reason is None else "failed"
+    state["status"] = status
+    state["failure_reason"] = failure_reason
+    state["claims"] = claims
+    state["evidence_set"] = evidence_set
+
+    prior_debug = state.get("debug") or {}
+    if not isinstance(prior_debug, dict):
+        prior_debug = {}
+    debug_info: dict[str, Any] = {
+        **prior_debug,
+        "evidence_search": search,
+        "final_query": state["current_query"],
+        "critique_reason": state.get("critique_reason", ""),
+        "pipeline_mode": "rag_with_risk_tools",
+        "llm_appeal_enabled": appeal_enabled,
+        "tool_traces_count": len(state.get("tool_traces") or []),
+    }
+    if _self_rag_enabled():
+        gen = grade_generation(failure_reason=failure_reason)
+        self_rag = (state.get("debug") or {}).get("self_rag")
+        if not isinstance(self_rag, dict):
+            self_rag = {"enabled": True, "rounds": []}
+        self_rag["generation"] = gen
+        debug_info["self_rag"] = self_rag
+        decision_log = state.get("decision_log", [])
+        decision_log.append(
+            {
+                "step_id": "self_rag_grade_generation",
+                "agent": "SelfRAG",
+                "rationale": str(gen.get("message") or ""),
+                "chosen": "ok" if bool(gen.get("ok")) else "fail",
+                "alternatives": [str(gen.get("category") or "")],
+            }
+        )
+        state["decision_log"] = decision_log
+
+    _persist_delivery(state, debug_info)
 
     _trace_node_end(
         state,
@@ -944,8 +852,7 @@ def route_after_rewrite(state: AgenticState) -> Literal["synthesize_answer", "re
 def should_continue_retrieval(state: AgenticState) -> Literal["revise_query", "synthesize_answer"]:
     """Conditional edge: should continue retrieval or directly synthesize answer."""
     # TARG 防御: 若 simple 查询误入检索节点, 直接转合成, 避免无谓的 revise 循环
-    qc = state.get("query_complexity") or {}
-    if qc.get("level") == "simple" and not qc.get("needs_retrieval", True):
+    if route_after_rewrite(state) == "synthesize_answer":
         return "synthesize_answer"
     if state.get("should_continue", False):
         return "revise_query"

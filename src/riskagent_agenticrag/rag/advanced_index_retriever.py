@@ -130,6 +130,11 @@ class AdvancedIndexRetriever:
         if hyde_docs:
             self._hyde_bm25 = BM25Okapi([tokenize(d.page_content or "") for d in hyde_docs])
 
+    @property
+    def evidence_limit(self) -> int:
+        """Current request's final evidence budget, including temporary expansions."""
+        return self._config.final_k
+
     @staticmethod
     def _query_route(*, query: str, docs: list[Document]) -> str:
         if should_require_numeric_backing(question=query):

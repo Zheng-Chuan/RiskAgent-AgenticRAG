@@ -21,6 +21,33 @@ def _terms(text: str) -> set[str]:
     }
 
 
+def _axis_positions(cells: list[list[str]], name: str, value: str) -> list[tuple[str, int]]:
+    """Locate an axis label, never a body value. Only an explicit axis may lend its unit."""
+    corner = cells[0][0].casefold()
+    found = []
+    for dimension, labels in (
+        ("column", cells[0][1:]), ("row", [row[0] for row in cells[1:]])
+    ):
+        if name in {"row", "column"} and name != dimension:
+            continue
+        for pos, label in enumerate(labels, 1):
+            match = re.fullmatch(r"(?:(row|bucket|tier|column|fy)\s*)?(\d+)", label.casefold())
+            if not match or match[2] != value:
+                continue
+            unit = match[1]
+            if unit is None:
+                if name in {"tier", "bucket"} and (
+                    dimension != "row" or corner not in {name, name + "s"}
+                ):
+                    continue
+                if name == "fy" and corner in {"tier", "bucket", "tiers", "buckets"} and dimension == "row":
+                    continue
+            elif unit != name:
+                continue
+            found.append((dimension, pos))
+    return found
+
+
 def _matches_table_request(
     question: str, table: Document, anchor: Document | None = None, passages=()
 ) -> bool:
@@ -34,23 +61,42 @@ def _matches_table_request(
         edition = str(table.metadata.get("document_version") or "").casefold().removeprefix("v")
         if requested != {edition}:
             return False
-    required = [("fy", year) for year in re.findall(r"\b(?:19|20)\d{2}\b", question)]
+    years = re.findall(r"\b(?:fy\s*)?((?:19|20)\d{2})\b", question, re.I)
+    required = [("fy", year) for year in years]
     required.extend(re.findall(r"\b(row|bucket|tier|column)\s+(\d+)\b", question.lower()))
     if not required:
         return True
     cells = [
-        [cell.strip() for cell in row.strip().strip("|").split("|")]
+        [cell.strip() for cell in row.strip().removeprefix("|").removesuffix("|").split("|")]
         for row in table.page_content.splitlines() if "|" in row
     ]
     if not cells:
         return False
     axes = [*cells[0], *(row[0] for row in cells[1:])]
-    labels = {
-        match.groups() for cell in axes
-        if (match := re.fullmatch(r"(?:(row|bucket|tier|column|fy)\s*)?(\d+)", cell.lower()))
-    }
-    missing = {(name, value) for name, value in required
-               if (name, value) not in labels and (None, value) not in labels}
+    matched = {}
+    missing = set()
+    for field in set(required):
+        locations = _axis_positions(cells, *field)
+        if len(locations) > 1:
+            return False
+        if locations:
+            matched[field] = locations[0]
+        else:
+            missing.add(field)
+    # A year and a category must describe independent dimensions. Any
+    # explicitly selected row and column need a real, populated intersection.
+    by_axis = {"row": [], "column": []}
+    for (name, _), (dimension, pos) in matched.items():
+        by_axis[dimension].append((name, pos))
+    for entries in by_axis.values():
+        names = {name for name, _ in entries}
+        if "fy" in names and len(names) > 1:
+            return False
+    for _, row_id in by_axis["row"]:
+        line = cells[row_id]
+        for _, col in by_axis["column"]:
+            if col >= len(line) or line[col].casefold() in {"", "-", "—", "n/a", "na"}:
+                return False
     if not missing:
         return True
     # An explicit date axis takes precedence over a prose description.

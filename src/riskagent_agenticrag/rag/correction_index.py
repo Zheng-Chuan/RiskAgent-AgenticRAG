@@ -119,7 +119,7 @@ def _verified_vector(view, pin, *, embed, db):
         cells = _validate(doc, data["passages"]).copy()
         _check(cells == pin["row"])
         _search(db, data, doc, cells, embed)
-        _check(view.current(record) is True)
+        _check(view.current(record) is True and view.reader == pin["reader"])
     except (KeyError, AttributeError, TypeError, IndexError, MilvusLiteError) as exc:
         raise PermissionError(_UNAVAILABLE) from exc
     return {**pin, "kind": "vector"}, cells

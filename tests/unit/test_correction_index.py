@@ -212,3 +212,15 @@ def test_evidence_cannot_outlive_revocation_or_missing_index(view, db):
     db.get_collection(db.list_collections()[0]).delete([view.read.return_value["index"]["vector_id"]])
     with pytest.raises(PermissionError):
         read_vector_evidence(view, pin, embed=embed, db=db)
+
+
+def test_identity_swap_during_postcheck_rejects_even_a_valid_hit(view, db):
+    pin = install(view, db)
+
+    def reassigned(_):
+        view.reader = "new-reader"
+        return True
+
+    view.current.side_effect = reassigned
+    with pytest.raises(PermissionError):
+        read_vector_evidence(view, pin, embed=embed, db=db)

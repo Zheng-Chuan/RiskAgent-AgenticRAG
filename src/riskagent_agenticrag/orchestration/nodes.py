@@ -294,6 +294,18 @@ def _merge_evidence(state: AgenticState, docs: list[Any], next_round: int) -> in
             if budget.add(d, score, next_round, src):
                 seal_replacements += 1
         state["docs"] = budget.get_docs()
+        # A risk tool receipt is required evidence even if all semantic slots
+        # scored higher. Keep the total input capacity unchanged.
+        if (
+            state.get("tool_traces")
+            and docs
+            and docs[-1].metadata.get("tool_name") == "monitor_desk_exposure"
+        ):
+            tool = docs[-1]
+            texts = [
+                d for d in state["docs"] if d.metadata.get("chunk_id") != tool.metadata["chunk_id"]
+            ]
+            state["docs"] = [tool, *texts][: budget.capacity]
         seal_stats = budget.stats()
     except Exception as seal_exc:  # noqa: BLE001
         # 回退到非 SEAL 模式: 直接用本轮检索结果
@@ -725,6 +737,28 @@ def _persist_delivery(state: AgenticState, debug_info: dict[str, Any]) -> None:
     state["debug"] = debug_info
 
 
+def _verify_sources(state: AgenticState, search: dict[str, Any]) -> None:
+    if not search.get("snapshot"):
+        return
+    from riskagent_agenticrag.rag.evidence_plan import snapshot
+
+    provider = state["retriever"].evidence_provider
+    bindings = search.get("catalog_bindings")
+    if provider is not None:
+        current = provider()
+        if bindings is None:
+            if snapshot(current) == search["snapshot"]:
+                return
+        elif isinstance(bindings, dict):
+            selected = [d for d in current if d.metadata.get("chunk_id") in bindings]
+            if len(selected) == len(bindings) and {
+                d.metadata["chunk_id"]: snapshot([d]) for d in selected
+            } == bindings:
+                return
+    message = "Evidence authorization or version changed during generation"
+    raise PermissionError(message)
+
+
 def node_validate_and_save(state: AgenticState) -> AgenticState:
     """Node: validate response and save artifact (with LLM appeal mechanism)."""
     start_ms = _trace_node_start(state, "validate_and_save", {"request_id": state.get("request_id", "")})
@@ -777,13 +811,7 @@ def node_validate_and_save(state: AgenticState) -> AgenticState:
                 failure_reason["suggested_fix"] = appeal_result.get("suggested_fix")
 
     search = state.get("evidence_search") or {}
-    if search.get("snapshot"):
-        from riskagent_agenticrag.rag.evidence_plan import snapshot
-
-        provider = state["retriever"].evidence_provider
-        if provider is None or snapshot(provider()) != search["snapshot"]:
-            message = "Evidence authorization or version changed during generation"
-            raise PermissionError(message)
+    _verify_sources(state, search)
     status = "ok" if failure_reason is None else "failed"
     state["status"] = status
     state["failure_reason"] = failure_reason
@@ -822,6 +850,7 @@ def node_validate_and_save(state: AgenticState) -> AgenticState:
         state["decision_log"] = decision_log
 
     _persist_delivery(state, debug_info)
+    _verify_sources(state, search)
 
     _trace_node_end(
         state,

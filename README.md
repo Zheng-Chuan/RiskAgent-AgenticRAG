@@ -12,6 +12,24 @@
 
 ---
 
+## 只读核对交易台敞口
+
+服务端为当前已认证的读者绑定 RiskData 的 `risk_exposure.ExposureSource`。下例中 `source` 是该实例。它接收交易台和业务日期，返回 `risk.exposure.v1`，前端不能传读者、发布者或限额配置。
+
+```python
+from riskagent_agenticrag.agents.data_agent import query_exposure
+from riskagent_agenticrag.app import RiskAgentSystem
+
+report = query_exposure(source=source, desk="Listed Options", as_of="2025-03-06")
+# 也可使用自然语言入口
+report = RiskAgentSystem(exposure_source=source).chat("查 2025-03-06 的 Listed Options 交易台敞口")
+```
+
+- 每次明确指定单个交易台和日期。服务只核对同一证券、同一币种的持仓净 Delta 绝对值。恰等于限额时未超限。阈值取当日生效规则，忽略提问与历史中的假设值。
+- 成功时在 `fact` 查看计算结果，在 `evidence_set` 查看持仓截面和制度版本。返回前再次读取两份依据。来源不可用、授权收回、版本变动或结果不一致时返回 `failed`，不提交申请或预警。
+- 该接口无需向量索引或模型。未绑定来源的默认实例拒绝明确的交易台日期查询。底层 `numeric_risk_lookup` 仅供模拟，模拟输入和输出不可作业务数据使用。
+- 普通问答的目录补证保留全目录摘要供复现，另在归档前后复核入选片段。若归档期间撤回授权，阻止本次交付。已写入归档的保留与访问控制仍由宿主负责。
+
 ## 同一问题换一种问法
 
 检索时保留用户原问、模型改写和索引使用的结构化检索词。英文间接定义与双对象比较共用词条、概述和角色补查。补查只调整证据选择，回答、工具请求和门禁始终使用用户提交的全文。有歧义、多对象或复杂条件的问题继续走原始检索。数据源和索引格式保持不变。

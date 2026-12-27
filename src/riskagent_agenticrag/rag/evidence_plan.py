@@ -817,4 +817,13 @@ class EvidencePlanner:
             if not any(_definition(text, _names(term)) for _, _, text in windows)
         ]
 
+        if provider:
+            # Keep the complete snapshot for evaluation reproducibility. Online
+            # authorization depends only on material included in this answer.
+            # Later supplements may move a truncated passage into view.
+            selected = {d.metadata["chunk_id"] for d in merged}
+            trace["catalog_bindings"] = {
+                d.metadata["chunk_id"]: snapshot([d])
+                for d in catalog if d.metadata["chunk_id"] in selected
+            }
         return merged, trace

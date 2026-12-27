@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from riskagent_agenticrag.agents.agentic_rag_runner import run_agentic_rag
+from riskagent_agenticrag.agents.data_agent import exposure_scope
 from riskagent_agenticrag.config.langsmith import setup_langsmith
 from riskagent_agenticrag.config.settings import settings
 from riskagent_agenticrag.indexing.indexer import MANIFEST_FILENAME
@@ -17,7 +18,7 @@ from riskagent_agenticrag.orchestration.langgraph_runner import (
 )
 from riskagent_agenticrag.rag.pipeline import extract_citations
 from riskagent_agenticrag.rag.retriever_factory import build_retriever
-
+from riskagent_agenticrag.tools.exposure import ExposureSource, query_exposure, unavailable
 
 # The generation contract explicitly reserves this line for an unverifiable core answer.
 _MISSING_CORE = re.compile(r"\A\s*(?:(?:1[.)]\s*)?TL;?DR\s*:?\s+)?(?:[-*]\s*)?Missing evidence:", re.I)
@@ -56,7 +57,8 @@ def public_result(out: dict[str, Any]) -> dict[str, Any]:
 class RiskAgentSystem:
     """RiskAgent RAG 系统核心类"""
 
-    def __init__(self):
+    def __init__(self, *, exposure_source: ExposureSource | None = None):
+        self._exposure_source = exposure_source
         self._retriever = None
         self._retriever_persist_dir = None
         # 初始化时配置 LangSmith
@@ -87,6 +89,18 @@ class RiskAgentSystem:
         request_id: str | None = None,
     ) -> dict[str, Any]:
         """处理用户提问"""
+        # Route live business questions before merging history or loading a text index.
+        desk_named = re.search(r"\bdesk\b|交易台", question, re.I)
+        dated = re.search(r"\d{4}-\d{2}-\d{2}", question)
+        metric = re.search(r"\b(?:delta|exposure|breach|limit)\b|敞口|限额|超限", question, re.I)
+        if metric and (
+            (desk_named and dated) or (self._exposure_source is not None and (desk_named or dated))
+        ):
+            scope = exposure_scope(question)
+            if scope is None or self._exposure_source is None:
+                return unavailable()
+            desk, day = scope
+            return query_exposure(source=self._exposure_source, desk=desk, as_of=day)
         persist_dir = settings.paths.milvus_lite_dir
         if not (persist_dir.exists() and (persist_dir / MANIFEST_FILENAME).exists()):
             return {

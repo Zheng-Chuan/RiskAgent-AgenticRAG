@@ -1,6 +1,7 @@
 """验证门禁 -- evidence / numeric / refusal 确定性规则校验, fail fast."""
 
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from riskagent_agenticrag.tenor_matrix import cells_supported
@@ -316,6 +317,44 @@ def _classify_number_context(text: str, num: float) -> str:
     return "stated"
 
 
+_EXPOSURE_FIELDS = {
+    "limit": r"(?:abs(?:olute)?\s+delta\s+|delta\s+)?limit|限额",
+    "net_delta": r"(?:total|net|总|净)\s*delta",
+    "exposure": r"(?:absolute|abs)\s+delta(?:\s+exposure)?|绝对敞口",
+    "breach_amount": r"breach amount|超限量",
+}
+
+
+def _wrong_exposure_field(text: str, traces: list[dict]) -> str | None:
+    """Match explicit numeric labels to their field, independently of number overlap."""
+    for trace in traces:
+        if not isinstance(trace, dict) or trace.get("tool_name") != "monitor_desk_exposure":
+            continue
+        output = trace.get("tool_output") or trace.get("output") or {}
+        if not isinstance(output, dict):
+            continue
+        if output.get("schema") == "risk.exposure.v1":
+            fields = output
+        else:
+            legacy = output.get("exposure") or {}
+            if not isinstance(legacy, dict) or "total_delta" not in legacy:
+                continue
+            fields = {
+                "net_delta": legacy["total_delta"],
+                "limit": output.get("abs_delta_limit", (trace.get("tool_input") or {}).get("abs_delta_limit")),
+            }
+        for key, label in _EXPOSURE_FIELDS.items():
+            pattern = rf"(?:{label})\s*(?:equals?|is|为|是|[:：=])?\s*([+−-]?\d[\d,]*(?:\.\d+)?)"
+            for raw in re.findall(pattern, text, re.I):
+                try:
+                    measured = Decimal(raw.replace(",", "").replace("−", "-"))
+                    if measured != Decimal(str(fields.get(key))):
+                        return key
+                except InvalidOperation:
+                    return key
+    return None
+
+
 def numeric_consistency_gate(
     report: str,
     claims: list[dict[str, Any]],
@@ -339,6 +378,15 @@ def numeric_consistency_gate(
     返回:
         如果校验失败, 返回 FailureReason dict; 否则返回 None
     """
+    field = _wrong_exposure_field(
+        "\n".join([report, *(str(c.get("statement", "")) for c in claims)]), tool_traces
+    )
+    if field:
+        return {
+            "category": "numeric_calculated_mismatch",
+            "message": "Desk exposure field does not match the tool",
+            "details": {"field": field},
+        }
     report_numbers = _extract_numbers(report)
     claim_numbers: list[float] = []
     for claim in claims:

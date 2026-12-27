@@ -18,8 +18,8 @@ def monitor_desk_exposure(
     market_snapshot_url: str | None = None,
 ) -> dict[str, Any]:
     # 中文注释: 返回结构尽量贴近真实系统, 但保持 deterministic.
-    seed = f"{desk}|{as_of or ''}|{abs_delta_limit}".encode()
-    digest = hashlib.sha1(seed).hexdigest()[:8]
+    seed = f"{desk}|{as_of or ''}".encode()
+    digest = hashlib.sha256(seed).hexdigest()[:8]
 
     # 中文注释: 生成一个可重复的 delta 数值.
     signed = int(digest, 16) % 2
@@ -55,6 +55,8 @@ def monitor_desk_exposure(
         "desk": desk,
         "as_of": as_of,
         "market_snapshot_url": market_snapshot_url,
+        "synthetic": True,
+        "abs_delta_limit": abs_delta_limit,
         "exposure": {
             "total_delta": total_delta,
         },

@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
+import json
+import math
 import re
 from typing import Any
 
@@ -18,77 +21,100 @@ from riskagent_agenticrag.contracts.structured import (
     ToolTrace,
     build_tool_trace,
 )
+from riskagent_agenticrag.tools.exposure import query_exposure as query_exposure
 from riskagent_agenticrag.tools.mock_risk_tool import monitor_desk_exposure
 
 
 def _utc_now_iso() -> str:
     # 中文注释: 与 contract 文件保持一致的格式.
-    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return (
+        datetime.datetime.now(datetime.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
 
 
-def _parse_float(raw: str) -> float | None:
-    text = str(raw or "").strip().replace(",", "")
-    if not text:
+_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+_LIMIT = re.compile(
+    r"(?:\blimit\b|限额)\s*(?:=|is|of|:|：|为)?\s*"
+    r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([kKmM万亿]?)"
+    r"(?![a-zA-Z0-9]|[.,]\d|\s*(?:%|[kKmM万亿]|thousand|billion))",
+    re.I,
+)
+_SCALE = {"": 1, "k": 1000, "m": 1000000, "万": 10000, "亿": 100000000}
+_DESK = re.compile(
+    r"(?:\bdesk\b|交易台)\s*[:=：]?\s*"
+    r"([A-Za-z][A-Za-z0-9_/-]*(?:[ ]+[A-Za-z][A-Za-z0-9_/-]*)*?)"
+    r"(?=\s+(?:with|as|on|for|at|limit|exposure|delta|abs|breach|has|is|and|or|vs)\b"
+    r"|\s*(?:$|\d{4}-|[,.，。?？]|[\u4e00-\u9fff]))",
+    re.I,
+)
+_PREFIX = re.compile(r"([A-Za-z][A-Za-z0-9_/-]*(?:[ ]+[A-Za-z][A-Za-z0-9_/-]*)*)\s*交易台")
+_QUOTED = re.compile(r'(?:交易台|\bdesk\b)\s*[:=：]?\s*["“]([^"”\n]+)["”]', re.I)
+
+
+def exposure_scope(question: str) -> tuple[str, str] | None:
+    """Only the current utterance can select the desk and business day."""
+    text = question.rsplit("Current question:\n", 1)[-1].strip()
+    days = _DATE.findall(text)
+    if len(days) != 1 or len(re.findall(r"\bdesk\b|交易台", text, re.I)) != 1:
         return None
+    if re.search(r"\b(?i:and|or|vs)\s+[A-Z][a-zA-Z_/-]*\b|[和与]\s*[A-Z]|、", text):
+        return None
+    match = _QUOTED.search(text) or _PREFIX.search(text) or _DESK.search(text)
+    if not match:
+        return None
+    desk = match[1].strip()
     try:
-        return float(text)
+        day = datetime.date.fromisoformat(days[0])
     except ValueError:
         return None
+    if not desk or day.isoformat() != days[0]:
+        return None
+    return desk, days[0]
 
 
 def extract_structured_request(*, question: str, request_id: str) -> StructuredRequest | None:
-    q = str(question or "").strip()
-    if not q:
+    q = str(question or "").rsplit("Current question:\n", 1)[-1].strip()
+    scope = exposure_scope(q)
+    limits = _LIMIT.findall(q)
+    if not scope or len(limits) != 1:
         return None
-
-    lowered = q.lower()
-    risk_keywords = ("desk", "delta", "exposure", "limit", "breach")
-    if not any(k in lowered for k in risk_keywords):
+    whole, fraction, suffix = limits[0]
+    limit = float(whole.replace(",", "") + fraction) * _SCALE[suffix.lower()]
+    if not math.isfinite(limit) or limit <= 0:
         return None
-
-    desk_match = re.search(r"\bdesk\s+([A-Za-z][A-Za-z0-9_\-/]*)", q, flags=re.IGNORECASE)
-    limit_match = re.search(
-        r"(?:abs\s+delta\s+limit|delta\s+limit|limit)\s*(?:=|is|of|:)?\s*([0-9][0-9,]*(?:\.\d+)?)",
-        q,
-        flags=re.IGNORECASE,
-    )
-    date_match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", q)
-
-    desk = str(desk_match.group(1)).strip().upper() if desk_match else ""
-    abs_delta_limit = _parse_float(limit_match.group(1)) if limit_match else None
-    as_of = str(date_match.group(1)).strip() if date_match else ""
-
-    if not desk or abs_delta_limit is None:
-        return None
-
+    desk, as_of = scope
     return StructuredRequest(
         request_id=str(request_id or "risk-tool"),
         query=q,
-        as_of=as_of or _utc_now_iso()[:10],
+        as_of=as_of,
         desk=desk,
-        abs_delta_limit=float(abs_delta_limit),
+        abs_delta_limit=limit,
     )
 
 
 def tool_output_to_document(*, tool_output: dict[str, Any], tool_trace: ToolTrace) -> Document:
     exposure = tool_output.get("exposure") or {}
-    total_delta = float(exposure.get("total_delta", 0.0) or 0.0)
+    total_delta = float(exposure["total_delta"])
     breaches = tool_output.get("breaches") or []
     breach = bool(breaches)
-    limit_value = 0.0
-    if breach and isinstance(breaches, list) and isinstance(breaches[0], dict):
-        limit_value = float(breaches[0].get("limit", 0.0) or 0.0)
-    else:
-        tool_input = tool_trace.tool_input if hasattr(tool_trace, "tool_input") else {}
-        if isinstance(tool_input, dict):
-            limit_value = float(tool_input.get("abs_delta_limit", 0.0) or 0.0)
+    limit_value = float(
+        breaches[0]["limit"] if breach else tool_trace.tool_input["abs_delta_limit"]
+    )
 
-    tool_name = str(getattr(tool_trace, "tool_name", "monitor_desk_exposure") or "monitor_desk_exposure")
+    tool_name = str(
+        getattr(tool_trace, "tool_name", "monitor_desk_exposure") or "monitor_desk_exposure"
+    )
     desk = str(tool_output.get("desk") or "")
     as_of = str(tool_output.get("as_of") or "")
-    chunk_id = f"tool:{tool_name}:{desk}:{as_of}".strip(":")
+    identity = json.dumps([tool_output, limit_value], sort_keys=True, allow_nan=False)
+    chunk_id = (
+        f"tool:{tool_name}:{desk}:{as_of}:{hashlib.sha256(identity.encode()).hexdigest()[:16]}"
+    )
     text = (
-        f"Tool result for desk {desk} as of {as_of}. "
+        f"Simulated tool result for desk {desk} as of {as_of}. "
         f"Total delta is {total_delta:.2f}. "
         f"Absolute delta limit is {limit_value:.2f}. "
         f"Limit breach is {'yes' if breach else 'no'}."
@@ -101,6 +127,7 @@ def tool_output_to_document(*, tool_output: dict[str, Any], tool_trace: ToolTrac
             "start_index": 0,
             "tool_name": tool_name,
             "evidence_kind": "tool_output",
+            "synthetic": True,
             "desk": desk,
             "as_of": as_of,
             "numeric_payload": {

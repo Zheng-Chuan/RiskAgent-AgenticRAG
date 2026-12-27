@@ -15,10 +15,10 @@ from typing import Any
 from langchain_core.documents import Document
 
 from riskagent_agenticrag.llm.generate import (
-    evidence_windows,
     call_llm_json,
     call_llm_text,
     ensure_non_empty_answer,
+    evidence_windows,
     generate_answer,
 )
 from riskagent_agenticrag.rag.utils import tokenize as _raw_tokenize
@@ -349,9 +349,8 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
             return len(numbers.intersection(_extract_numbers(text))), overlap
 
         scored.sort(key=rank, reverse=True)
-        from riskagent_agenticrag.tenor_matrix import scoped_matrix
-
         from riskagent_agenticrag.rag.bucket_scope import linked_evidence, requested_bucket
+        from riskagent_agenticrag.tenor_matrix import scoped_matrix
 
         bucket = requested_bucket(p)
         if bucket:
@@ -413,9 +412,10 @@ def build_evidence_set_from_docs(
             item["tool_name"] = str(doc.metadata.get("tool_name"))
         if doc.metadata.get("evidence_kind"):
             item["evidence_kind"] = str(doc.metadata.get("evidence_kind"))
-            for name in ("parent_id", "document_version", "snapshot_id", "chunk_index"):
-                if doc.metadata.get(name) is not None:
-                    item[name] = doc.metadata[name]
+        for name in ("parent_id", "document_version", "snapshot_id", "chunk_index",
+                     "content_hash", "publisher", "synthetic"):
+            if doc.metadata.get(name) is not None:
+                item[name] = doc.metadata[name]
         if doc.metadata.get("numeric_payload") is not None:
             item["numeric_payload"] = doc.metadata.get("numeric_payload")
         if doc.metadata.get("section_path"):

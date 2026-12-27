@@ -325,9 +325,9 @@ def chunk_read(chunk_id: str) -> dict:
 
 @tool
 def numeric_risk_lookup(question: str) -> list[dict]:
-    """查询结构化交易台风险敞口与 delta 限额突破数据.
+    """仅模拟交易台风险敞口与 delta 限额突破数据，不可用作真实业务结果。
 
-    当问题包含特定 desk (如 desk FX_OPT)、delta limit 和可选日期 (YYYY-MM-DD) 时调用此工具.
+    当问题包含特定 desk (如 desk FX_OPT)、delta limit 和日期 (YYYY-MM-DD) 时调用此工具.
 
     Args:
         question: 原始风险查询问题

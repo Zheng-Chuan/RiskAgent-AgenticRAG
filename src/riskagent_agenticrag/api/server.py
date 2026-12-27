@@ -464,16 +464,16 @@ def v1_chat(request: Request, response: Response, req_body: dict[str, Any] = Bod
     code = 200
     try:
         messages = req.messages or []
-        user_msgs = [m for m in messages if m.role == "user"]
-        if not user_msgs:
+        last_index = next((i for i in reversed(range(len(messages))) if messages[i].role == "user"), None)
+        if last_index is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="messages must include at least one user message",
             )
-        last_user = user_msgs[-1].content
+        last_user = messages[last_index].content
         history_pairs: list[tuple[str, str]] = []
         pending_user: str | None = None
-        for m in messages:
+        for m in messages[:last_index]:
             if m.role == "user":
                 pending_user = m.content
             elif m.role == "assistant" and pending_user is not None:

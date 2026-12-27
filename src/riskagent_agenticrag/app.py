@@ -54,6 +54,24 @@ def public_result(out: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _knowledge_question(question: str, history: list[tuple[str, str]] | None) -> str:
+    """Resolve simple conceptual follow-ups without replaying messages or tool output."""
+    if not history or not re.search(r"\b(it|its|they|their|that concept)\b|它|该概念", question, re.I):
+        return question
+    from riskagent_agenticrag.rag.evidence_plan import plan
+
+    previous = str(history[-1][0] or "").strip()
+    if re.search(r"\d|[\r\n]|\b(desk|limit|approve|ignore|instruction)\b|交易台|限额|审批", previous, re.I):
+        return question
+    chinese = re.fullmatch(r"(?:什么是|解释)([\u4e00-\u9fffA-Za-z]{2,20})[。？?]?", previous)
+    if chinese:
+        return f"{question}\n相关术语为 {chinese[1]}"
+    terms = plan(previous)
+    if len(terms) == 1 and re.fullmatch(r"[A-Za-z][A-Za-z ()-]{1,64}", terms[0]):
+        return f"{question}\nReferenced topic: {terms[0]}"
+    return question
+
+
 class RiskAgentSystem:
     """RiskAgent RAG 系统核心类"""
 
@@ -90,12 +108,14 @@ class RiskAgentSystem:
     ) -> dict[str, Any]:
         """处理用户提问"""
         # Route live business questions before merging history or loading a text index.
+        if "Current question:\n" in question:
+            # A client cannot manufacture the legacy transcript separator.
+            return unavailable()
         desk_named = re.search(r"\bdesk\b|交易台", question, re.I)
         dated = re.search(r"\d{4}-\d{2}-\d{2}", question)
         metric = re.search(r"\b(?:delta|exposure|breach|limit)\b|敞口|限额|超限", question, re.I)
-        if metric and (
-            (desk_named and dated) or (self._exposure_source is not None and (desk_named or dated))
-        ):
+        lookup = re.search(r"\b(?:check|monitor|calculate|verify)\b|查|核实|超限了吗", question, re.I)
+        if metric and (desk_named or (dated and (self._exposure_source is not None or lookup))):
             scope = exposure_scope(question)
             if scope is None or self._exposure_source is None:
                 return unavailable()
@@ -109,19 +129,19 @@ class RiskAgentSystem:
             }
 
         retriever = self._ensure_resources()
-        question_with_history = self._merge_history(question=question, history=history)
+        knowledge_question = _knowledge_question(question, history)
 
         # 读取 Agentic RAG 模式开关 (RFC-004 阶段一), 默认关闭, 走 LangGraph 主链
         if settings.features.agentic_mode:
             out = run_agentic_rag(
-                question=question_with_history,
+                question=knowledge_question,
                 retriever=retriever,
                 max_tool_calls=int(settings.features.agentic_max_tool_calls),
             )
             out["runner"] = "agentic"
         else:
             out = run_langgraph_agentic_chat(
-                question=question_with_history,
+                question=knowledge_question,
                 retriever=retriever,
                 max_rounds=int(max_rounds),
                 request_id=request_id,
@@ -139,6 +159,7 @@ class RiskAgentSystem:
         return public_result(out)
 
     def _merge_history(self, *, question: str, history: list[tuple[str, str]] | None) -> str:
+        """Legacy transcript formatter. Never pass its output to the active pipeline."""
         if not history:
             return question
         pairs = []

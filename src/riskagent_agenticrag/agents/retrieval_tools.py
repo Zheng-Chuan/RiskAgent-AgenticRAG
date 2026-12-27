@@ -20,6 +20,7 @@ from typing import Any
 from langchain_core.documents import Document
 from langchain_core.tools import tool
 
+from riskagent_agenticrag.rag.passage_scope import PUBLICATION_FIELDS, parent_matches, same_scope
 from riskagent_agenticrag.rag.utils import tokenize
 
 # contextvar: 保存当前 retriever, 工具执行时从中获取内部组件
@@ -120,8 +121,9 @@ def _doc_to_dict(d: Document, score: float | None = None) -> dict[str, Any]:
     for k in ("section_path", "parent_id", "context_brief", "expanded_text", "tool_name", "evidence_kind"):
         if meta.get(k):
             out[k] = str(meta.get(k))
-    if meta.get("numeric_payload") is not None:
-        out["numeric_payload"] = meta.get("numeric_payload")
+    for k in (*PUBLICATION_FIELDS, "synthetic", "numeric_payload", "evidence_origin", "evidence_subject"):
+        if meta.get(k) is not None:
+            out[k] = meta[k]
     for k in ("start_index", "start_line", "end_line", "page", "chunk_index"):
         if meta.get(k) is not None:
             try:
@@ -278,48 +280,32 @@ def chunk_read(chunk_id: str) -> dict:
     if not cid:
         return {}
 
-    # 查找目标 chunk
-    target: Document | None = None
-    for d in sparse_docs:
-        if str((d.metadata or {}).get("chunk_id", "")).strip() == cid:
-            target = d
-            break
-    if target is None:
+    hits = [d for d in sparse_docs if str(d.metadata.get("chunk_id", "")).strip() == cid]
+    if len(hits) != 1:
         return {}
-
-    meta = target.metadata or {}
+    target = hits[0]
+    meta = target.metadata
+    out = _doc_to_dict(target)
+    out.pop("expanded_text", None)  # re-authorize parent text on this read
+    out["neighbors"] = []
     parent_id = str(meta.get("parent_id", "")).strip()
+    if not parent_id:
+        return out
+    for doc in sparse_docs:
+        if doc is target or not doc.metadata.get("chunk_id") or not same_scope(target, doc):
+            continue
+        out["neighbors"].append({
+            "chunk_id": doc.metadata["chunk_id"],
+            "text": doc.page_content[:200],
+            "source": doc.metadata["source"],
+            **{k: doc.metadata[k] for k in PUBLICATION_FIELDS if k in doc.metadata},
+        })
+        if len(out["neighbors"]) == 5:
+            break
 
-    # 获取 parent 文档
-    parent_doc = parent_by_id.get(parent_id) if parent_id else None
-
-    # 获取 siblings (同 parent_id 的其他 chunks), 用于上下文补全
-    neighbors: list[dict] = []
-    if parent_id:
-        for d in sparse_docs:
-            d_meta = d.metadata or {}
-            if str(d_meta.get("parent_id", "")).strip() == parent_id:
-                d_cid = str(d_meta.get("chunk_id", "")).strip()
-                if d_cid and d_cid != cid:
-                    neighbors.append({
-                        "chunk_id": d_cid,
-                        "text": str(d.page_content or "")[:200],
-                        "source": str(d_meta.get("source", "")),
-                    })
-                    if len(neighbors) >= 5:
-                        break
-
-    out: dict[str, Any] = {
-        "chunk_id": cid,
-        "text": str(target.page_content or ""),
-        "source": str(meta.get("source", "")),
-        "section_path": str(meta.get("section_path", "")),
-        "context_brief": str(meta.get("context_brief", "")),
-        "parent_id": parent_id,
-        "neighbors": neighbors,
-    }
-    if parent_doc is not None:
-        out["parent_text"] = str(parent_doc.page_content or "")[:1000]
+    parent = parent_by_id.get(parent_id)
+    if parent is not None and parent_matches(target, parent):
+        out["parent_text"] = parent.page_content[:1000]
     return out
 
 

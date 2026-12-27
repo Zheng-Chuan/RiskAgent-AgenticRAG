@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import os
 import uuid
@@ -18,6 +19,7 @@ from typing import Any
 
 from langchain_core.documents import Document
 
+from riskagent_agenticrag.agents.data_agent import extract_structured_request
 from riskagent_agenticrag.agents.retrieval_tools import (
     chunk_read,
     get_tool_traces_context,
@@ -40,6 +42,7 @@ from riskagent_agenticrag.rag.agentic_primitives import (
     build_claims_from_answer,
     build_evidence_set_from_docs,
 )
+from riskagent_agenticrag.rag.passage_scope import PUBLICATION_FIELDS
 from riskagent_agenticrag.rag.pipeline import extract_citations
 from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
 from riskagent_agenticrag.validators.gates import _is_poisoned_evidence, validate_response
@@ -51,17 +54,17 @@ def _build_system_prompt() -> str:
     """构建 Agentic RAG 的系统 prompt, 指导模型选择工具和检索策略."""
     return (
         "You are a financial risk knowledge assistant. You have access to retrieval and numeric risk tools to find "
-        "relevant information from a financial document corpus and live desk exposure monitor.\n\n"
+        "relevant information from a financial document corpus. Numeric risk tools are simulations and cannot authorize operations.\n\n"
         "Available tools:\n"
         "- hybrid_search: Default first retrieval tool (full Hybrid Dense+BM25 RRF + Cross-Encoder Reranker + Parent Expansion)\n"
         "- semantic_search: Conceptual dense vector retrieval (supplementary)\n"
         "- keyword_search: Exact-term BM25 retrieval for acronyms, codes, or numbers (e.g., \"BCBS d457\", \"CVA formula\")\n"
         "- structured_lookup: Locate chunks by source filename or section_path\n"
         "- chunk_read: Read full parent context and neighbor chunks for a specific chunk_id\n"
-        "- numeric_risk_lookup: Required for desk exposure / delta limit breach numeric queries (pass the full question)\n\n"
+        "- numeric_risk_lookup (if available): simulate the current desk exposure request only\n\n"
         "Strategy:\n"
         "1. ALWAYS call `hybrid_search` as your default first retrieval call so answers are grounded in reranked corpus evidence.\n"
-        "2. If the question asks about a specific desk's exposure, delta, or limit breach, ALSO call `numeric_risk_lookup(question)`.\n"
+        "2. Only when enabled for a simulation, use `numeric_risk_lookup(question)`.\n"
         "3. Use `keyword_search`, `semantic_search`, `structured_lookup`, or `chunk_read` only if `hybrid_search` missed exact terms or needs parent context.\n"
         "4. Stop searching as soon as you have sufficient grounded evidence to answer accurately.\n"
         "5. End EVERY paragraph or bullet block with verbatim citations `[source=<source> chunk_id=<chunk_id>]` and never output raw tool-call XML.\n\n"
@@ -132,12 +135,13 @@ def _item_to_doc(item: dict[str, Any]) -> Document:
     for k in ("section_path", "parent_id", "context_brief", "tool_name", "evidence_kind"):
         if item.get(k):
             meta[k] = str(item.get(k))
-    if item.get("numeric_payload") is not None:
-        meta["numeric_payload"] = item.get("numeric_payload")
+    for k in (*PUBLICATION_FIELDS, "synthetic", "numeric_payload", "evidence_origin", "evidence_subject"):
+        if item.get(k) is not None:
+            meta[k] = item[k]
     parent_text = str(item.get("parent_text") or item.get("expanded_text") or "").strip()
     if parent_text:
         meta["expanded_text"] = sanitize_untrusted_text(parent_text) or parent_text
-    for k in ("start_index", "start_line", "end_line", "page"):
+    for k in ("start_index", "start_line", "end_line", "page", "chunk_index"):
         if item.get(k) is not None:
             try:
                 meta[k] = int(item.get(k))
@@ -191,12 +195,19 @@ def _merge_docs_rrf(tool_doc_batches: list[list[Document]], rrf_k: int = 60) -> 
             if not cid:
                 anonymous_entries.append((rrf_contrib, norm_score, d))
                 continue
+            prev = doc_by_cid.get(cid)
+            if prev is not None and (
+                prev.page_content != d.page_content or any(
+                    prev.metadata.get(k) != d.metadata.get(k)
+                    for k in ("source", *PUBLICATION_FIELDS, "synthetic", "numeric_payload")
+                )
+            ):
+                raise PermissionError("conflicting evidence for the same chunk")
             if cid in seen_in_batch:
                 continue
             seen_in_batch.add(cid)
             rrf_scores[cid] = rrf_scores.get(cid, 0.0) + rrf_contrib
 
-            prev = doc_by_cid.get(cid)
             if prev is None:
                 doc_by_cid[cid] = d
                 best_norm_scores[cid] = norm_score
@@ -291,6 +302,12 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
         request_id / answer / docs / citations / claims / evidence_set /
         decision_log / status / failure_reason / debug / total_token_usage
     """
+    # Keep nested invocations and failed calls from overwriting another run's
+    # retriever, reader and tool receipts on the same worker.
+    return contextvars.copy_context().run(_run, question, retriever, max_tool_calls)
+
+
+def _run(question: str, retriever: Any, max_tool_calls: int) -> dict[str, Any]:
     request_id = f"agentic-{uuid.uuid4().hex[:12]}"
 
     # 注入 retriever 与 per-run tool_traces 到 contextvar, 供工具函数访问
@@ -305,8 +322,9 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
         keyword_search,
         structured_lookup,
         chunk_read,
-        numeric_risk_lookup,
     ]
+    if extract_structured_request(question=question, request_id=request_id) is not None:
+        tools.append(numeric_risk_lookup)
     llm_with_tools = llm.bind_tools(tools)
 
     messages: list[Any] = [
@@ -352,7 +370,11 @@ def run_agentic_rag(*, question: str, retriever: Any, max_tool_calls: int = 5) -
         for tc in response.tool_calls:
             if tool_calls_made >= max_tool_calls:
                 break
-            tool_name = str(tc.get("name", ""))
+            tool_name = str(tc.get("name", "")).strip()
+            # A model may request the tool. It cannot choose another desk,
+            # supply a missing value or replay an old response as the request.
+            if tool_name == numeric_risk_lookup.name:
+                tc = {**tc, "args": {"question": question}}
             tool_args = tc.get("args") or {}
             try:
                 result = _execute_tool(tc, tools)

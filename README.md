@@ -55,6 +55,26 @@ Python 入口无需模型或文本索引，默认服务没有绑定任何接收�
 
 未发布返回空，仍保留查询轨迹。交付前 `verify(trace, cards)` 对照实际顺序，重新读取已见和缺失的材料。权限变化、补证换版、原先缺失的材料刚刚到达，都会终止本次交付，须用最新观察重开会话。两个岗位并列作主语时不据此选交易台，明确冲突的工单、交易台和日期仍拒绝。复现见 `tests/unit/test_inquiry.py`。
 
+### 分析师更正归因后怎样阻断旧向量
+
+例如同一张工单的风险报告保持不变，审核后的补证将不利因素从重估改成持仓数量变化。RiskData 把已复核的结论发布为独立单行资料。宿主按已授权工单获取当前凭据。AgenticRAG 只在该凭据绑定的证据行内查找，不能靠向量相似度跨交易台取答案。
+
+```python
+from functools import partial
+from milvus_lite import MilvusLite
+from riskagent_agenticrag.rag.correction_index import build_vector, prune_vectors, read_vector
+
+# view 为专用 RiskData Projection。宿主为每个读者和流水线版本分配独立的目录。
+with MilvusLite(str(correction_directory)) as db:
+    view.sync(partial(build_vector, embed=embed, db=db))
+    prune_vectors(view, db=db, source=changed_source)
+    citation = read_vector(view, current(), embed=embed, db=db)
+```
+
+- 单写者顺序执行增量同步和清理。更正先写入 Milvus Lite，再由 RiskData 提交版本指针。索引键包含资料标识、整行字段和实际存储的浮点向量。清理只针对指定资料，撤回后可独立执行，不要求能获取已撤回的凭据。
+- 每次读取先核对当前读者、发布者、版本、原文摘要和逐字段作用域，再做带键过滤的向量搜索及 BM25 融合，交付前复核版本。换版、撤回或缺少匹配向量时停止交付。即使旧向量尚未清理，或回滚后内容完全相同，旧凭据也不能重新生效。
+- 使用专用本地库，未更改已有通用语料库。更换模型或分块策略需新建流水线版本和索引目录。运行 `python -m pytest -o addopts= -q tests/unit/test_correction_index.py tests/unit/test_release_index.py` 可验证持久化、损坏及撤回边界。测试故意给不同交易台相同向量，检验隔离与引用一致性，不衡量开放检索质量。
+
 ### 换会话继续核查
 
 每次继续办理时用 `resume_source` 绑定一张已授权拆单工单。登录主体、当前会话和跟踪号由可信宿主确认。即使沿用同一跟踪号，新会话也必须重新绑定。

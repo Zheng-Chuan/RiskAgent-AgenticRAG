@@ -33,6 +33,8 @@ def independent_context():
     "history, question, topic",
     [
         ([(OLD, "restricted")], "Define a forward contract.", None),
+        ([(OLD, "restricted")], "Define a trading desk exposure limit.", None),
+        ([(OLD, "restricted")], "什么是交易台限额？", None),
         ([("Unclear", OLD)], "What about its risks?", None),
         ([(OLD, "restricted")], "How is its limit defined?", None),
         ([("What is FRTB?", OLD)], "What are its main components?", "FRTB"),
@@ -54,11 +56,13 @@ def test_only_needed_subject_reaches_runner(
             paths=SimpleNamespace(milvus_lite_dir=tmp_path),
         ),
     )
-    system = app.RiskAgentSystem()
+    reader = Mock()
+    system = app.RiskAgentSystem(exposure_source=reader if agentic else None)
     monkeypatch.setattr(system, "_ensure_resources", Mock())
     run = Mock(return_value=dict(status="ok", answer="local"))
     monkeypatch.setattr(app, "run_agentic_rag" if agentic else "run_langgraph_agentic_chat", run)
     system.chat(question, history=history)
+    reader.assert_not_called()
     text = run.call_args.kwargs["question"]
     assert text.startswith(question)
     assert "FX Options" not in text and "restricted" not in text

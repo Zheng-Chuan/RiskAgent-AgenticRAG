@@ -115,12 +115,15 @@ class RiskAgentSystem:
         dated = re.search(r"\d{4}-\d{2}-\d{2}", question)
         metric = re.search(r"\b(?:delta|exposure|breach|limit)\b|敞口|限额|超限", question, re.I)
         lookup = re.search(r"\b(?:check|monitor|calculate|verify)\b|查|核实|超限了吗", question, re.I)
-        if metric and (desk_named or (dated and (self._exposure_source is not None or lookup))):
+        definition = re.match(r"\s*(?:define\b|什么是|解释)", question, re.I)
+        reader = getattr(self, "_exposure_source", None)
+        bound = reader is not None and not definition
+        if metric and ((desk_named and dated) or ((desk_named or dated) and (bound or lookup))):
             scope = exposure_scope(question)
-            if scope is None or self._exposure_source is None:
+            if scope is None or reader is None:
                 return unavailable()
             desk, day = scope
-            return query_exposure(source=self._exposure_source, desk=desk, as_of=day)
+            return query_exposure(source=reader, desk=desk, as_of=day)
         persist_dir = settings.paths.milvus_lite_dir
         if not (persist_dir.exists() and (persist_dir / MANIFEST_FILENAME).exists()):
             return {

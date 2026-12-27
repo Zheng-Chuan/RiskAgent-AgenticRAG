@@ -1,8 +1,10 @@
 # 系统架构说明
 
-[当前版本的架构变更、验证步骤与限制](releases/v0.17.0.md)
+[维护索引](README.md) · [历史发布 v0.17.0](releases/v0.17.0.md)
 
-把改写视为第二条检索线索。原问前五命中 56/58，等价改写前五命中从 40 提升到 53/56。
+[问答接口](../src/riskagent_agenticrag/api/server.py)先按各自的请求模型校验，再共用处理逻辑。`/v1/ask` 不传历史，`/v1/chat` 提取最后一次用户提问及此前完整对话。两者共用[问答服务](../src/riskagent_agenticrag/app.py)，指标仍按各自路径记录。
+
+[交易台核查](desk.md)需要宿主单独绑定可信来源。普通 API 启动不会给提问者授予交易台权限。
 
 本文档基于 `src/`、`deploy/` 与 `config/` 实际代码编写，说明 `RiskAgent-AgenticRAG` 的运行时主链、检索与索引设计、确定性门禁、可选 Agentic 模式、评测体系与容器部署结构。
 

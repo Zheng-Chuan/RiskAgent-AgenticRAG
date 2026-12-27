@@ -47,9 +47,9 @@ bash scripts/run_offline_regression.sh
 # 单元测试（注：本地 .env 若配置了 RISKAGENT_RERANKER_MODEL 会覆盖工厂默认回退测试）
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest tests/unit/ -q
 
-# 全量评测（需有效 LLM 与 Embedding API Key）
-python -m riskagent_agenticrag.evaluation.run --label local_eval --enable-citation-judge --include-latency --include-cost --with-gate
 ```
+
+历史开发集的模型评测会产生费用，独立于以上契约检查。命令和实验条件见[旧版运行说明](https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/blob/2bf0cc0c86d923460261f93e15f23f4830584302/README.md#L304)。
 
 ### 4. API 端点一览
 

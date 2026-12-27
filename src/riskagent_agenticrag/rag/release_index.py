@@ -41,15 +41,8 @@ def index_source(doc, passages, *, embed):
     return {"passages": passages, "vectors": vectors, "lengths": lengths, "postings": postings}
 
 
-def retrieve(view, source, question, *, embed, k=5):
-    """Fuse BM25 and exact cosine neighbors within the selected, authorized document."""
-    if k <= 0 or not question.strip():
-        return []
-    record = view.read(source)
-    data = record["index"]
-    (vector,) = embed([question])
-    query = _unit(vector)
-    dense = [sum(x * y for x, y in zip(query, v, strict=True)) for v in data["vectors"]]
+def hybrid_scores(data, question, dense):
+    """Fuse BM25 terms with cosine scores in the same passage order."""
     n = len(dense)
     avg = sum(data["lengths"]) / n or 1
     sparse = Counter()
@@ -65,6 +58,19 @@ def retrieve(view, source, question, *, embed, k=5):
     ):
         for rank, i in enumerate(order, 1):
             scores[i] += 1 / (60 + rank)
+    return scores
+
+
+def retrieve(view, source, question, *, embed, k=5):
+    """Fuse BM25 and exact cosine neighbors within the selected, authorized document."""
+    if k <= 0 or not question.strip():
+        return []
+    record = view.read(source)
+    data = record["index"]
+    (vector,) = embed([question])
+    query = _unit(vector)
+    dense = [sum(x * y for x, y in zip(query, v, strict=True)) for v in data["vectors"]]
+    scores = hybrid_scores(data, question, dense)
     docs = []
     for i in sorted(scores, key=lambda i: (-scores[i], i))[:k]:
         row = data["passages"][i]

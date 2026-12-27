@@ -16,6 +16,7 @@ from riskagent_agenticrag.rag.advanced_index import (
 )
 from riskagent_agenticrag.rag.companion import CompanionIndex, focus_metric
 from riskagent_agenticrag.rag.evidence_plan import EvidencePlanner, Provider
+from riskagent_agenticrag.rag.passage_scope import parent_matches
 from riskagent_agenticrag.rag.query_intelligence import _route_name
 from riskagent_agenticrag.rag.request_view import lookup_form
 from riskagent_agenticrag.rag.self_rag import should_require_numeric_backing
@@ -129,6 +130,11 @@ class AdvancedIndexRetriever:
         self._hyde_bm25 = None
         if hyde_docs:
             self._hyde_bm25 = BM25Okapi([tokenize(d.page_content or "") for d in hyde_docs])
+
+    @property
+    def evidence_limit(self) -> int:
+        """Current request's final evidence budget, including temporary expansions."""
+        return self._config.final_k
 
     @staticmethod
     def _query_route(*, query: str, docs: list[Document]) -> str:
@@ -285,8 +291,7 @@ class AdvancedIndexRetriever:
             meta["expand_parent_signal"] = float(parent_signal)
 
             sources = meta.get("indexing_sources")
-            if not isinstance(sources, list):
-                sources = []
+            sources = list(sources) if isinstance(sources, list) else []
             sources.append("child_vector")
             if s_score > 0:
                 sources.append("summary_bm25")
@@ -306,15 +311,15 @@ class AdvancedIndexRetriever:
                 )
                 parent = self._parent_by_id[pid]
                 expanded = str(parent.page_content or "").strip()
-                if expanded and reason:
+                if expanded and reason and parent_matches(d, parent):
                     meta["expanded_text"] = expanded[: int(expand_policy.max_chars)]
                     meta["expanded_len"] = int(len(meta["expanded_text"]))
                     meta["parent_type"] = str((parent.metadata or {}).get("parent_type") or "")
                     meta["expand_parent_applied"] = True
                     meta["expand_parent_reason"] = reason
                     meta["indexing_sources"] = list(dict.fromkeys(meta["indexing_sources"] + ["parent_expand"]))
-            d.metadata = meta
-            scored.append((adv, rank_idx, d))
+            # An upstream retriever may reuse the same document across requests.
+            scored.append((adv, rank_idx, Document(page_content=d.page_content, metadata=meta)))
 
         if float(self._config.summary_weight) != 0.0 or float(self._config.hyde_weight) != 0.0:
             scored.sort(key=lambda x: (x[0], -x[1]), reverse=True)

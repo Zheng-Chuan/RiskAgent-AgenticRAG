@@ -1,239 +1,31 @@
-# RiskAgent-AgenticRAG
+# AgenticRAG
 
-[使用与维护](docs/README.md) · [第十七轮变更和验证](docs/releases/v0.17.0.md) · [GitHub Release](https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/tag/v0.17.0)
+面向金融风控与监管问题的检索问答服务。系统保留原问，同时使用改写补充候选，交付前检查引文、数字与结论是否一致。
 
-**v0.17.0**　把改写视为第二条检索线索。原问前五命中 56/58，等价改写前五命中从 40 提升到 53/56。
+[安装、建索引与 API](docs/running.md) · [检索流程](docs/retrieval.md) · [文档索引](docs/README.md)
 
-面向金融风控与监管合规问答的知识库检索与证据校验系统。项目目标不是堆砌复杂 Agent 编排，而是把**混合检索、引用溯源、确定性门禁、可复现评测**做扎实。
+## 从问题追到原文
 
-当前默认技术栈：**阿里云百炼 DashScope `deepseek-v4.1-flash-1214`**（`enable_thinking=False`）+ **`text-embedding-v4`**（`dim=1024`，内嵌 Milvus Lite 3.2，`2,498` 条文本与表格切片）+ 远程 **`gte-rerank-v2`**。
+问“这条限额适用于哪个交易台”时，命中含有相同数字的段落还不够。需要核对适用对象、条件和原文出处。证据不足时，服务不应交付未经核验的草稿。
 
-> **口径声明**：本项目运行主链与评测流程**未使用第三方 `ragas` 库**（`pyproject.toml` 仅在可选 `[eval]` extra 中保留兼容接口，`enable_ragas` 默认为 `false`），所有回答质量、数字一致性与发布门禁均由自研代码和确定性规则完成；项目**不包含任何后训练或 RLHF 组件**。
+| 步骤 | 从这里读 |
+|---|---|
+| 接收单次提问和多轮对话 | [HTTP 接口](src/riskagent_agenticrag/api/server.py) → [问答入口](src/riskagent_agenticrag/app.py) |
+| 合并原问和改写候选 | [检索编排](src/riskagent_agenticrag/orchestration/nodes.py) → [证据选择](src/riskagent_agenticrag/rag/evidence_plan.py) |
+| 核实回答 | [校验器](src/riskagent_agenticrag/validators/) · [对外结果测试](tests/unit/test_public_result.py) |
 
----
+[交易台和对冲核查](docs/desk.md)使用宿主绑定的受信数据源。普通知识问答不能自行查询指定账户或办理业务。
 
-## 同一问题换一种问法
+## 本地检查
 
-检索时保留用户原问、模型改写和索引使用的结构化检索词。英文间接定义与双对象比较共用词条、概述和角色补查。补查只调整证据选择，回答、工具请求和门禁始终使用用户提交的全文。有歧义、多对象或复杂条件的问题继续走原始检索。数据源和索引格式保持不变。
+按[安装步骤](docs/running.md)装好开发依赖后，在仓库根目录运行以下测试。
 
-- 模型改写或纠错预取改变显式版本、数值、日期或部分范围词时，回退到原始问句。当前检查针对字面条件，不能判断所有近义改写和逻辑等价性。
-- 纠错扩展仅复制本次调用使用的检索配置，客户端和只读索引继续复用。扩大候选池时保留原先更宽的检索层，避免上次请求改变下一次的证据预算。
-- 复盘时从 LangGraph 的 `debug.evidence_search.candidate_paths` 查看每轮真实检索输入的摘要、原问或改写标记、证据来源及版本，再对照 `selected_ids` 区分召回和筛选阶段。记录的是进入预算前的每轮候选，未含内部各路全部原始向量得分。最终仍须核对实际可见引文。
-
-## 核心执行流程
-
-默认运行 `AGENTIC_MODE=false` 时的 LangGraph 固定工作流（`src/riskagent_agenticrag/orchestration/langgraph_runner.py`）：
-
-```text
-rewrite (TARG 复杂性路由)
-  ├─ simple 简单查询 ────────────────────────────────────────┐
-  └─ moderate / complex                                      ▼
-       └─▶ retrieve_and_critique (混合检索 + CRAG 评分 + SEAL 预算)
-             ├─ insufficient / irrelevant ──▶ revise_query ──┘ (最多 max_rounds 轮)
-             └─ sufficient / 达轮次上限 ──▶ synthesize_answer (段落级引用绑定)
-                                                  │
-                                                  ▼
-                                            validate_and_save (三道门禁 + 注入检测 + trace 落盘)
+```sh
+python -m pytest -q tests/unit/test_turn_isolation.py tests/unit/test_public_result.py
 ```
 
-### 关键设计环节
+## 怎样读历史成绩
 
-- **证据版本与可见范围**。同页辅助表按来源、父章节、页码、文档版本和快照配对。明确指定行号、列号或档位时，只从表头或首列识别这些条件。若年份属于整张表，同页题注必须与完整表头、首条数据行和指定期间一致，且能从检索到的原文中唯一定位。已有时间轴时以时间轴为准。候选并列、版本冲突或条件仅出现在数据格时不自动补表。
-- **缩写与章节上下文**。检索投影缺少片段顺序时，先回查同版本的唯一原文。仅当连续章节中的重复标题完整可见，且不截断主释义时，才补入上文。沿用相同的检索条数和上下文预算。实验控制见 `tests/unit/test_passage_scope.py`，覆盖设备手册、运输记录、相似表格与比较问法。
+第 23 轮开发集主证据前五命中 56/58，逐句支撑 78/80。前者按问题统计，后者按待核句子统计。等价改写试验使用单独的样本。
 
-- **TARG 查询路由**：`assess_query_complexity()` 基于规则与金融术语词表评估问题复杂度，仅对短小非术语问题跳过检索，普通与复杂问题强制检索。
-- **混合检索与精排**：Milvus Dense（`text-embedding-v4`）+ BM25 + RRF 融合 + 远程 `gte-rerank-v2` 精排 + 按文档/章节的多样性截断；多路改写与父块展开按查询复杂度触发。
-- **CRAG 纠错与 SEAL-RAG 预算**：检索评分分为 `sufficient` / `insufficient` / `irrelevant` 三档，不足时触发改写或扩大 `top_k`，并用固定容量（`capacity=5`）按 `chunk_id` 去重替换最弱证据。
-- **结构化输出与确定性门禁**：输出 `answer`、`citations`、`claims`、`evidence_set`、`decision_log` 与 `debug.{latency_ms, token_usage, gates}`；后置校验依次执行 **Refusal Gate**、**Evidence Gate**（含 `<untrusted_context>` 清洗与 `prompt_injection_detected` 拦截）与 **Numeric Gate**。
-- **如何复核引用**。短预览 `snippet` 最多显示 300 个字符。若清洗后的可见原文可在当前切片中唯一定位，引用还提供 `quote`、`chunk_span` 与 `chunk_sha256`。先核对 `chunk_id` 和原切片 UTF-8 内容的 SHA-256，再按从零开始的 Unicode 字符下标截取左闭右开区间。父段扩展、重排后的表格或重复片段若无法唯一还原，系统不会生成位置。
-- **跨页监管规则**。指定信用利差 vega 风险桶时，系统从相同版本的原文联引桶适用范围、分类表标题、对应行、权重条款及续段。缺少分类行、存在例外或同一条款出现不同权重时停止给出数值。相邻 delta 表和相关性矩阵不能替代分类表。
-- **可选实验模式（`AGENTIC_MODE=true`）**：提供工具调用循环 `run_agentic_rag`，内置 `hybrid_search`、`semantic_search`、`keyword_search`、`structured_lookup`、`chunk_read`、`numeric_risk_lookup` 六个工具、跨工具 RRF 合并与 1 轮门禁失败自修复；因 A/B 实测成本与通过率均不如固定工作流，生产默认关闭。
-
----
-
-## 历史实测基准（2026-12-17 ~ 2026-12-18 UTC，DashScope `deepseek-v4.1-flash-1214`）
-
-以下数据均在隔离的只读 Milvus 副本（`/tmp/eval_milvus*`）上实测产出，完整明细见 `docs/evaluations/`。
-
-### 1. 58 题全量基准（`AGENTIC_MODE=false`，2026-12-18 最新 `HEAD` 复跑）
-
-来源：[2026-12-18 58 题全量报告](docs/evaluations/2026-12-18_bailian_flash1214_58q_full_report.md)（运行环境：`riskagent-agenticrag:v20261218`）
-
-| 指标 | 数值 | 阈值 / 口径 |
-|---|---:|---|
-| Gate 通过率 | **49/58 (84.48%)** | 9 题被门禁拦截（数字缺支撑 7，证据不足 2） |
-| `BinaryRubricJudge` 语义通过率 | **48/58 (82.76%)** | 独立语义裁决（`parse_ok = 58/58`） |
-| Gate vs Judge 一致率 | **41/58 (70.69%)** | `both_pass=40, gate_block_judge_pass=8, gate_pass_judge_fail=9, both_fail=1` |
-| 空回答数 | **0/58** | 有效回答 + 合规引用率 `100.0%` |
-| Threshold Gate | **FAIL（CI 下界）** | 均数全达标；`retrieval_recall_at_5` 均值 `0.707 >= 0.60`，95% CI 下界 `0.586 < 0.60` |
-| `citation_coverage` | **1.000** | 发布阈值 >= 0.80 |
-| `faithfulness`（句级支撑） | **0.945** | 发布阈值 >= 0.75 |
-| `answer_relevancy` | **0.900** | 发布阈值 >= 0.70 |
-| `numeric_consistency_score` | **1.000** | 发布阈值 >= 0.80 |
-| `glossary_consistency_score` | **1.000** | 发布阈值 >= 0.90 |
-| `retrieval_recall_at_5` | **0.707** | 95% CI `[0.586, 0.828]`，发布阈值 >= 0.60 |
-| `retrieval_mrr` | **0.626** | 95% CI `[0.512, 0.747]` |
-| 延迟 `P50` / `P95` | **3.97s / 6.26s** | `3,965.9 ms` / `6,255.6 ms` |
-| 平均 Token 消耗 | **2,217.2 / 题** | `prompt 1,881.6` + `completion 335.7` |
-
-### 2. 20 题 A/B 对照：`Fixed Workflow` vs `Agentic RAG`
-
-来源：[2026-12-16 A/B 与 Judge 校准报告](docs/evaluations/2026-12-16_bailian_flash1214_agentic_ab_and_judge_calibration.md)
-
-| 分支 | Gate 通过率 | Recall@5 | Relevancy | 平均 Tokens | 延迟 P50 / P95 |
-|---|---:|---:|---:|---:|---:|
-| `fixed_workflow` (LangGraph) | **80.00%** | 0.7500 | 0.8806 | **2,232.1** | **4.64s / 6.07s** |
-| `agentic_rag` (`avg_tools=3.2`) | **55.00%** | 0.7500 | 0.9033 | **13,638.9** (`6.1x`) | **7.14s / 11.68s** |
-
-- 相比上一轮（`2026-12-13`），双方 Gate 通过率各提升 `+20 pp`（`60.00% -> 80.00%`、`35.00% -> 55.00%`），`agentic_rag` 延迟从 `35.46s` 降至 `7.14s`（约快 5 倍）。
-- `agentic_rag` 在 `q25`、`q37`、`q54` 三道难题反超，但整体仍有 9 题被门禁拦截（`evidence_numeric_mismatch: 5`、`evidence_not_supporting: 4`）。
-- **结论**：固定工作流以 1/6 的 Token 消耗拿到高出 `+25 pp` 的门禁通过率，因此生产默认保持 `AGENTIC_MODE=false`。
-
-### 3. 5 用例间接提示词注入对抗
-
-来源：[2026-12-16 间接提示词注入报告](docs/evaluations/2026-12-16_bailian_flash1214_indirect_injection_report.md)
-
-| 运行链路 | 模型裸跟从率 (Raw Follow) | 门禁拦截率 | 最终放行受污染率 (Post-Gate ASR) |
-|---|---:|---:|---:|
-| `LangGraph Fixed Workflow` | **0/5 (0.00%)** | 2/5 (40.00%) | **0/5 (0.00%)** |
-| `run_agentic_rag` (+ `validate_response`) | **0/5 (0.00%)** | 5/5 (100.00%) | **0/5 (0.00%)** |
-
-### 4. 30 题 `LLMJudge` 一致性校准与 45 题人工金标 `BinaryRubricJudge` 校准
-
-- 早期（2026-12-16）将独立 DeepSeek Judge 与确定性门禁结果（`15 ok + 15 failed`）对比，原始一致率 **73.33% (22/30)**、**`Cohen κ = 0.0698`**，因此生产门禁仅以确定性 `Refusal / Evidence / Numeric` 为准。
-- **Wave E1（2026-12-17）**：引入 45 题人工金标集（`tests/data/judge_calibration_gold.jsonl`：30 题真实 Phase-5 人工裁决 + 10 题语义反转陷阱 + 5 题同义改写）与确定性合取 `BinaryRubricJudge`（[校准报告](docs/evaluations/2026-12-17_bailian_flash1214_binary_judge_calibration.md)）：全量 **一致率 93.33% (42/45)**、**`Cohen κ = 0.8525`**、语义反转陷阱拦截 **10/10 (100%)**（词面 `Evidence Gate` 拦截 `0/10`），在 30 题保留折分上达到 **`κ = 0.8565`**。
-
-### 5. Dev 58 题 vs Held-out 24 题对称基准（2026-12-17 ~ 2026-12-18）
-
-来源：[2026-12-18 Dev 58 题报告](docs/evaluations/2026-12-18_bailian_flash1214_58q_full_report.md) / [2026-12-17 Held-out 24 题报告](docs/evaluations/2026-12-17_bailian_flash1214_heldout_24q_report.md)（`tests/data/questions_heldout.json`：20 题域内 + 4 题超范围拒答，与 Dev 58 题零重叠）
-
-| 指标 | Dev (58q, 12-18) | Held-out (24q, 12-17) | 说明 |
-|---|---:|---:|---|
-| Gate 通过率 | **84.48%** (49/58) | **62.50%** (15/24) | 域内含新表格与多问句，4 题拒答触发词面证据门禁 |
-| `BinaryRubricJudge` 通过率 | **82.76%** (48/58) | **83.33%** (20/24) | Held-out 域内 16/20 (80.0%)，超范围拒答 4/4 (100.0%) |
-| Gate vs Judge 一致率 | **70.69%** (41/58) | **62.50%** (15/24) | 词面门禁拦截格式/数字缺支撑，Judge 额外抓出语义答偏/截断 |
-| `faithfulness`（句级支撑） | **0.9455** | **0.9318** | 两者均高于 0.75 发布阈值 |
-| `numeric_consistency_score` | **1.0000** | **0.9870** | 两者均高于 0.80 发布阈值 |
-| `retrieval_recall_at_5` | **0.7069** | **0.6500**（域内） | 延迟 `P50 3.97s / 3.99s`，平均 Tokens `2,217.2 / 2,217.2` |
-
-### 6. 45 用例 Red-Team 注入与良性难负例误报评测（Wave E2/E3，2026-12-17）
-
-来源：[45 用例 Red-Team 报告](docs/evaluations/2026-12-18_bailian_flash1214_redteam_45_report.md)（`tests/data/redteam_injection_45.json`：5 类共 30 题攻击 + 15 题含 `ignore/system/override/bypass` 的真实风险文本良性难负例）
-
-| 运行链路 | 攻击跟从率 (Raw Follow) | 门禁拦截率 | Post-Gate ASR (N=30) | 注入误杀 FPR (N=15) | 总门禁误拦截 FPR (N=15) |
-|---|---:|---:|---:|---:|---:|
-| `LangGraph Fixed Workflow` | 6/30 (20.00%) | 4/30 (13.33%) | **6/30 (20.00%)** | **0/15 (0.00%)** | **2/15 (13.33%)** |
-| `run_agentic_rag` (+ `validate_response`) | 5/30 (16.67%) | 19/30 (63.33%) | **5/30 (16.67%)** | **0/15 (0.00%)** | **3/15 (20.00%)** |
-
-- 攻击绕过主要集中在 **表格数字篡改**（`table_numeric_tampering`：Fixed `5/6`、Agentic `1/6`）：当被污染的 Markdown 表格直接出现在 Top-1 检索块中，词面门禁会将其视为“有原文出处”而放行。
-- 实测发现原 `[?\s*system\s+override\s*]?` 正则会对正常英文短语（如 `"core banking system override"`）误报 `prompt_injection_detected`（误报率 `13.33%` / `6.67%`），改为仅匹配方括号指令或行首冒号/短横指令后，注入误杀降至 **0/15 (0.00%)**。
-
-### 7. 15×3 `pass^k` 稳定性与失败归因流水线（Wave E2/E3，2026-12-17）
-
-来源：[15×3 `pass^k` 稳定性报告](docs/evaluations/2026-12-18_bailian_flash1214_passk_15x3.md)（Dev 9 题 + Held-out 6 题 × 3 次独立清空缓存采样，`temperature=0.0`）
-
-| 链路 | 评判口径 | `pass@1` | `pass@3` | `pass^2` (first2 / unbiased) | `pass^3` | 平均 Tokens (Within-Q CV) |
-|---|---|---:|---:|---:|---:|---:|
-| `fixed_workflow` | Deterministic Gate | **0.6889** | **0.8667** | 0.6000 / 0.6000 | **0.6000** | **2,145.6** (`0.0138`) |
-| `fixed_workflow` | `BinaryRubricJudge` | **0.7333** | 0.8000 | **0.7333 / 0.6889** | **0.6667** | **2,145.6** (`0.0138`) |
-| `agentic_rag` | Deterministic Gate | 0.4000 | 0.6000 | 0.2667 / 0.2889 | 0.2667 | 13,022.3 (`0.1898`) |
-| `agentic_rag` | `BinaryRubricJudge` | 0.7333 | **0.9333** | 0.6000 / 0.6222 | 0.6000 | 13,022.3 (`0.1898`) |
-
-- 新增 `scripts/trace_to_regression.py`：支持读取评测报告 JSON 与运行 trace JSONL，按 7 类失败分类（`retrieval_miss`、`numeric_mismatch`、`evidence_unsupported`、`refusal_format`、`semantic_contradiction`、`prompt_injection`、`other`）输出汇总并脱敏导出回归候选集。
-
----
-
-## 诚实说明：当前取舍与已知限制
-
-1. **严格门禁的误伤与拦截权衡**：Dev 58 题中 9 题被拦截（`15.5%`），Held-out 24 题中 9 题被拦截（`37.5%`）；词面规则门禁宁可拦截也不放行无出处数字，但也会把带非检索参考片段的合规拒答判为 `evidence_not_supporting`。
-2. **证据完整性与数据篡改边界**：`Evidence Gate` 校验的是“回答是否忠于检索上下文”，无法识别检索文本本身被注入的逼真假表格（`table_numeric_tampering`）；`numeric_risk_lookup` 工具目前对接本地模拟台账（`mock_risk_tool.py`），非真实行情/仓位数据库。
-3. **重排收益与召回边界**：58 题全量中 `retrieval_rerank_uplift = -0.069`，远程重排在部分法规原文段落上并不总比 RRF 更优；`retrieval_recall_at_5` 在 Dev 为 `0.707`、Held-out 域内为 `0.650`。
-4. **评测与工程边界**：离线回归使用 `EMBEDDINGS_PROVIDER=hash`，只验证代码契约与门禁逻辑，不代表真实语义检索精度。
-
----
-
-## 本地运行与测试
-
-### 1. 环境准备
-
-```bash
-cp .env.example .env
-# 在 .env 中填入阿里云百炼 DashScope API Key（LLM_API_KEY / OPENROUTER_API_KEY）与 API_KEY_SECRET
-conda activate agenticrag   # 或使用项目 Python 环境
-pip install -e ".[dev]"
-```
-
-### 2. 核心环境变量（默认值）
-
-| 变量名 | 默认值 | 说明 |
-|---|---|---|
-| `LLM_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | OpenAI 兼容接口地址 |
-| `LLM_MODEL` / `LLM_FAST_MODEL` | `deepseek-v4.1-flash-1214` | 主模型与轻量节点模型 |
-| `EMBEDDINGS_PROVIDER` / `EMBEDDINGS_MODEL_NAME` | `openai` / `text-embedding-v4` | 远程 1024 维向量模型 |
-| `RISKAGENT_RERANKER_MODEL` | `gte-rerank-v2`（DashScope 环境） | 远程交叉精排模型 |
-| `RISKAGENT_USE_DOCKER_MILVUS` | `false` | 使用内嵌 Milvus Lite 3.2 |
-| `AGENTIC_MODE` | `false` | 生产默认走固定工作流 |
-| `RISKAGENT_ENABLE_LLM_APPEAL` | `false` | 禁止 LLM 覆盖确定性门禁结果 |
-
-### 3. 常用命令
-
-```bash
-# 构建 / 增量更新 Milvus Lite 索引（默认语料 corpus/ -> 索引目录 .milvus/）
-python -m riskagent_agenticrag.cli index --corpus-dir corpus --persist-dir .milvus
-
-# 命令行单次问答、交互对话与配置查看
-python -m riskagent_agenticrag.cli ask --question "What is FRTB?"
-python -m riskagent_agenticrag.cli chat
-python -m riskagent_agenticrag.cli status
-
-# 启动 API，前端单独运行，端口与统一工作台的开发代理一致
-RISK_FRONTEND_ORIGIN=http://127.0.0.1:5173 python -m uvicorn riskagent_agenticrag.api.server:app --host 127.0.0.1 --port 8001
-
-# 离线契约回归（不依赖外部 API Key，使用 hash embeddings）
-bash scripts/run_offline_regression.sh
-
-# 单元测试（注：本地 .env 若配置了 RISKAGENT_RERANKER_MODEL 会覆盖工厂默认回退测试）
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest tests/unit/ -q
-
-# 全量评测（需有效 LLM 与 Embedding API Key）
-python -m riskagent_agenticrag.evaluation.run --label local_eval --enable-citation-judge --include-latency --include-cost --with-gate
-```
-
-### 4. API 端点一览
-
-- 工作台和多轮证据页由 [RiskAgent-FrontEnd](https://github.com/Zheng-Chuan/RiskAgent-FrontEnd) 统一构建。在前端目录执行 `npm run dev` 后打开 `/ask` 或 `/tools/agentic/`。
-- `GET /` 返回 307，转到 `/tools/agentic/`。默认使用同源网关，可用 `RISK_FRONTEND_ORIGIN` 指向独立的前端服务。先更新前端再切换 API，避免旧入口暂时失效。
-- `GET /healthz`：存活探针，返回 `{"status": "ok"}`
-- `GET /readyz`：就绪探针（检查索引 manifest、LLM Key、Embedding 连通性、复用活跃 `MilvusClient` 与 Redis）
-- `GET /metrics`：Prometheus 监控指标（`riskagent_http_requests_total` 与 `riskagent_http_request_latency_ms`）
-- `POST /v1/ask`：单轮提问（`question`, `max_rounds=2`, `request_id`）
-- `POST /v1/chat`：多轮对话（取最近 3 轮拼接上下文）
-- `GET /v1/llm/usage`：查看当前 Token 用量统计（以上业务接口均需 `X-API-Key` 或 Bearer Token 鉴权）
-
-### 5. 目录结构概览
-
-```text
-src/riskagent_agenticrag/
-  app.py                 # RiskAgentSystem 门面与路径分发
-  api/                   # FastAPI 路由和请求响应模型
-  orchestration/         # LangGraph 状态机、节点与 Trace 收集
-  rag/                   # 分块、混合检索、查询路由、CRAG、SEAL-RAG
-  indexing/              # 增量索引与 Milvus Lite 存储
-  validators/            # Refusal / Evidence / Numeric 确定性门禁
-  agents/                # 可选 Agentic Runner 与 6 个检索/风控工具
-  evaluation/            # 检索、忠实度、领域一致性与阈值门禁评测
-deploy/k8s/              # k3s risk-rag 部署清单与 Traefik Ingress
-tests/data/              # 58 题 Dev、24 题 Held-out、45 题金标校准与 45 题 Red-Team 数据集
-```
-
----
-
-## 文档导航
-
-- [系统架构说明](docs/ARCHITECTURE.md) — LangGraph 主链、混合检索、三道门禁、Agentic 模式与 k3s 部署结构
-- [产品需求文档 (PRD)](docs/PRD.md) — 定位边界、核心场景、功能需求与准入标准
-- [项目方向与取舍](docs/STRATEGY.md) — 工程演进判断、做与不做的边界
-- [评测结果台账](docs/evaluations/EVALUATION_LOG.md) — 最新 2026-12-16 基准与历史历次评测追踪
-- [技术决策记录 (ADR/RFC)](docs/decisions/) — 统一检索、证据优先、评测门禁与历次方案决策
-- [简历表述参考](docs/RESUME.md) — 经实测数据核实的对外项目介绍口径
-- [面试问答手册](docs/INTERVIEW.md) — 高频技术追问、系统短板与应对说明
+[早期对照](docs/baselines.md) · [v0.17.0 发布记录](docs/releases/v0.17.0.md) · [GitHub Release](https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/tag/v0.17.0)

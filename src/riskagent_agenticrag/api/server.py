@@ -24,6 +24,7 @@ from riskagent_agenticrag.api.schemas import (
     ApiError,
     AskRequest,
     AskResponse,
+    ChatMessage as _ChatMessage,
     ChatRequest,
     HealthResponse,
     ReadyResponse,
@@ -419,22 +420,37 @@ async def llm_usage():
     return tracker.get_usage()
 
 
-@app.post("/v1/ask", response_model=AskResponse, dependencies=[Depends(auth_dep)])
-@limiter.limit(f"{settings.rate_limit.per_minute}/minute")
-@limiter.limit(f"{settings.rate_limit.per_hour}/hour")
-def v1_ask(request: Request, response: Response, req_body: dict[str, Any] = Body(...)) -> AskResponse:
-    """提问端点."""
-    try:
-        req = AskRequest.model_validate(req_body)
-    except ValidationError as exc:
-        raise RequestValidationError(exc.errors()) from exc
+def _chat_turn(messages: list[_ChatMessage]) -> tuple[str, list[tuple[str, str]]]:
+    """Use the last user turn as the question and only earlier complete pairs as history."""
+    last_index = next((i for i in reversed(range(len(messages))) if messages[i].role == "user"), None)
+    if last_index is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="messages must include at least one user message",
+        )
+    history_pairs: list[tuple[str, str]] = []
+    pending_user: str | None = None
+    for m in messages[:last_index]:
+        if m.role == "user":
+            pending_user = m.content
+        elif m.role == "assistant" and pending_user is not None:
+            history_pairs.append((pending_user, m.content))
+            pending_user = None
+    return messages[last_index].content, history_pairs
+
+
+def _answer(req: AskRequest | ChatRequest, response: Response, endpoint: str) -> AskResponse:
     request_id = req.request_id or str(uuid.uuid4())
     start = time.time() * 1000.0
     out: dict[str, Any] | None = None
     code = 200
     try:
+        if isinstance(req, ChatRequest):
+            question, history = _chat_turn(req.messages or [])
+        else:
+            question, history = req.question, None
         out = system.chat(
-            question=req.question, history=None,
+            question=question, history=history,
             max_rounds=int(req.max_rounds), request_id=request_id,
         )
         latency_ms = time.time() * 1000.0 - start
@@ -446,7 +462,19 @@ def v1_ask(request: Request, response: Response, req_body: dict[str, Any] = Body
         response.status_code = HTTP_500_INTERNAL_SERVER_ERROR
         return _make_error_response(request_id=request_id, error=_error_from_exc(exc))
     finally:
-        _record_metrics("/v1/ask", "POST", code, start, request_id, out)
+        _record_metrics(endpoint, "POST", code, start, request_id, out)
+
+
+@app.post("/v1/ask", response_model=AskResponse, dependencies=[Depends(auth_dep)])
+@limiter.limit(f"{settings.rate_limit.per_minute}/minute")
+@limiter.limit(f"{settings.rate_limit.per_hour}/hour")
+def v1_ask(request: Request, response: Response, req_body: dict[str, Any] = Body(...)) -> AskResponse:
+    """提问端点."""
+    try:
+        req = AskRequest.model_validate(req_body)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+    return _answer(req, response, "/v1/ask")
 
 
 @app.post("/v1/chat", response_model=AskResponse, dependencies=[Depends(auth_dep)])
@@ -458,41 +486,7 @@ def v1_chat(request: Request, response: Response, req_body: dict[str, Any] = Bod
         req = ChatRequest.model_validate(req_body)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors()) from exc
-    request_id = req.request_id or str(uuid.uuid4())
-    start = time.time() * 1000.0
-    out: dict[str, Any] | None = None
-    code = 200
-    try:
-        messages = req.messages or []
-        user_msgs = [m for m in messages if m.role == "user"]
-        if not user_msgs:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="messages must include at least one user message",
-            )
-        last_user = user_msgs[-1].content
-        history_pairs: list[tuple[str, str]] = []
-        pending_user: str | None = None
-        for m in messages:
-            if m.role == "user":
-                pending_user = m.content
-            elif m.role == "assistant" and pending_user is not None:
-                history_pairs.append((pending_user, m.content))
-                pending_user = None
-        out = system.chat(
-            question=last_user, history=history_pairs,
-            max_rounds=int(req.max_rounds), request_id=request_id,
-        )
-        latency_ms = time.time() * 1000.0 - start
-        return _make_response(request_id=request_id, out=out, latency_ms=latency_ms)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        code = HTTP_500_INTERNAL_SERVER_ERROR
-        response.status_code = HTTP_500_INTERNAL_SERVER_ERROR
-        return _make_error_response(request_id=request_id, error=_error_from_exc(exc))
-    finally:
-        _record_metrics("/v1/chat", "POST", code, start, request_id, out)
+    return _answer(req, response, "/v1/chat")
 
 
 def main() -> None:

@@ -195,14 +195,7 @@ def _related_glossary(anchor: Document, passages: list[Document], subject: str) 
     hit = re.search(pattern, " ".join(anchor.page_content.split()))
     if not hit:
         return None
-    candidates = [
-        d
-        for d in passages
-        if all(
-            d.metadata.get(k) == meta.get(k)
-            for k in ("source", "parent_id", "document_version", "snapshot_id")
-        )
-    ]
+    candidates = [d for d in passages if same_scope(anchor, d)]
     exact = [
         d
         for d in candidates
@@ -272,10 +265,7 @@ def _explanatory_neighbor(
     words = _concept_words(body)
     candidates = []
     for doc in passages:
-        if not all(
-            meta.get(key) == doc.metadata.get(key)
-            for key in ("source", "parent_id", "document_version", "snapshot_id")
-        ):
+        if not same_scope(anchor, doc):
             continue
         content = _concept_words(doc.page_content[:900])
         if not heads & content or len(content & words) < 3 or "ISBN" in doc.page_content:
@@ -817,4 +807,13 @@ class EvidencePlanner:
             if not any(_definition(text, _names(term)) for _, _, text in windows)
         ]
 
+        if provider:
+            # Keep the complete snapshot for evaluation reproducibility. Online
+            # authorization depends only on material included in this answer.
+            # Later supplements may move a truncated passage into view.
+            selected = {d.metadata["chunk_id"] for d in merged}
+            trace["catalog_bindings"] = {
+                d.metadata["chunk_id"]: snapshot([d])
+                for d in catalog if d.metadata["chunk_id"] in selected
+            }
         return merged, trace

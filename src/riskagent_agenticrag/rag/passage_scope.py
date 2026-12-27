@@ -10,9 +10,22 @@ if TYPE_CHECKING:
     from langchain_core.documents import Document
 
 
+PUBLICATION_FIELDS = ("document_version", "snapshot_id", "content_hash", "publisher")
+
+
+def parent_matches(child: Document, parent: Document) -> bool:
+    """Legacy local parents may only carry a parent ID. Never mix editions."""
+    if any(parent.metadata.get(k) != child.metadata.get(k) for k in PUBLICATION_FIELDS):
+        return False
+    source = parent.metadata.get("source")
+    if not source:
+        return all(child.metadata.get(k) is None for k in PUBLICATION_FIELDS)
+    return source == child.metadata.get("source")
+
+
 def same_scope(anchor: Document, other: Document, *, page: bool = False) -> bool:
     """Do not join versioned and unversioned passages, even with a matching filename."""
-    fields = ("source", "parent_id", "document_version", "snapshot_id")
+    fields = ("source", "parent_id", *PUBLICATION_FIELDS)
     if page:
         fields += ("page",)
     return bool(anchor.metadata.get("source")) and all(

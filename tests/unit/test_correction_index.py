@@ -6,7 +6,12 @@ from unittest.mock import Mock
 import pytest
 from milvus_lite import MilvusLite
 
-from riskagent_agenticrag.rag.correction_index import build_vector, prune_vectors, read_vector
+from riskagent_agenticrag.rag.correction_index import (
+    build_vector,
+    prune_vectors,
+    read_vector,
+    read_vector_evidence,
+)
 
 SOURCE = "correction-" + "a" * 64 + ".csv"
 ROW = {
@@ -164,3 +169,46 @@ def test_prune_only_changed_source_and_keep_other_desks(view, db):
     assert table.query(output_fields=["id"]) == [{"id": related["vector_id"]}]
     with pytest.raises(PermissionError):
         prune_vectors(view, db=db, source="*")
+
+
+def test_citation_is_bound_to_one_physical_lookup(view, db):
+    pin = install(view, db)
+    query = Mock(side_effect=embed)
+    claim = read_vector_evidence(view, pin, embed=query, db=db)
+    assert claim == {
+        **pin,
+        "kind": "vector",
+        "evidence": {
+            "chunk_id": SOURCE + "::row_0",
+            "evidence_hash": ROW["evidence_hash"],
+            "driver": "valuation",
+        },
+    }
+    query.assert_called_once()
+    view.read.assert_called_once_with(SOURCE)
+    view.current.assert_called_once()
+    claim["evidence"]["driver"] = "inventory"
+    assert view.read.return_value["index"]["passages"][0]["cells"]["object"] == "valuation"
+
+
+def test_changed_release_and_unrelated_rows_never_trigger_query(view, db):
+    pin = install(view, db)
+    query = Mock(side_effect=AssertionError)
+    view.read.return_value["version"] = True
+    with pytest.raises(PermissionError):
+        read_vector_evidence(view, pin, embed=query, db=db)
+    install(view, db, row={**ROW, "desk": "another"})
+    with pytest.raises(PermissionError):
+        read_vector_evidence(view, pin, embed=query, db=db)
+    query.assert_not_called()
+
+
+def test_evidence_cannot_outlive_revocation_or_missing_index(view, db):
+    pin = install(view, db)
+    view.current.return_value = False
+    with pytest.raises(PermissionError):
+        read_vector_evidence(view, pin, embed=embed, db=db)
+    view.current.return_value = True
+    db.get_collection(db.list_collections()[0]).delete([view.read.return_value["index"]["vector_id"]])
+    with pytest.raises(PermissionError):
+        read_vector_evidence(view, pin, embed=embed, db=db)

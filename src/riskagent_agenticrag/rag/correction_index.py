@@ -94,7 +94,7 @@ def _search(db, data, doc, row, embed):
     )
 
 
-def read_vector(view, pin, *, embed, db):
+def _verified_vector(view, pin, *, embed, db):
     """Fail closed on a lagging projection, wrong reader, failed lookup or mid-read revision."""
     try:
         pin = deepcopy(pin)
@@ -111,16 +111,34 @@ def read_vector(view, pin, *, embed, db):
         data = record["index"]
         _check(
             doc == record["source"]
+            and type(record["version"]) is int
             and record["version"] == pin["document_version"]
             and record["content_hash"] == pin["content_hash"]
             and record["publisher"] == pin["publisher"]
-            and _validate(doc, data["passages"]) == pin["row"]
         )
-        _search(db, data, doc, pin["row"], embed)
-        _check(view.current(record))
+        cells = _validate(doc, data["passages"]).copy()
+        _check(cells == pin["row"])
+        _search(db, data, doc, cells, embed)
+        _check(view.current(record) is True)
     except (KeyError, AttributeError, TypeError, IndexError, MilvusLiteError) as exc:
         raise PermissionError(_UNAVAILABLE) from exc
-    return {**pin, "kind": "vector"}
+    return {**pin, "kind": "vector"}, cells
+
+
+def read_vector(view, pin, *, embed, db):
+    claim, _ = _verified_vector(view, pin, embed=embed, db=db)
+    return claim
+
+
+def read_vector_evidence(view, pin, *, embed, db):
+    """One scoped lookup. The cited row and its parent release travel together."""
+    claim, cells = _verified_vector(view, pin, embed=embed, db=db)
+    evidence = {
+        "chunk_id": claim["source"] + "::row_0",
+        "evidence_hash": cells["evidence_hash"],
+        "driver": cells["object"],
+    }
+    return {**claim, "evidence": evidence}
 
 
 def prune_vectors(view, *, db, source=None):

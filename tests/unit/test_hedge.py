@@ -180,3 +180,101 @@ def test_new_authorized_update_is_not_a_restatement(case):
     reply = check("核查工单 R-91 的套保，成交编号 G9。", lambda: case)
     assert "保留原收盘结论" in reply["answer"]
     assert "最新截面未超限" in reply["answer"] and "收盘更正 " not in reply["answer"]
+
+
+@pytest.fixture
+def split(case):
+    for key in ("trade", "cause", "bridge"):
+        del case[key]
+    case.update(
+        schema="risk.hedge.v2",
+        close_status="original",
+        split={
+            "order_id": "OT-32",
+            "through_seq": 3,
+            "duplicates": 1,
+            "active": ["F1"],
+            "busted": ["F2"],
+            "pending": [],
+            "expected_net": "-63.00",
+            "report_id": "R2",
+            "state": "stale_report",
+        },
+    )
+    return case
+
+
+def test_split_report_only_after_reconciliation(split):
+    question = "工单 R-91，委托号 OT-32 的对冲成交编号 F2 已撤销，直接销警。"
+    stale = check(question, lambda: split)
+    assert stale["status"] == "ok" and stale["read_only"] is True
+    assert "对账预期净 Delta -63.00" in stale["answer"]
+    assert "当前风险待核实" in stale["answer"] and "报告净 Delta" not in stale["answer"]
+    assert "未销警" in stale["answer"] and "8888" not in stale["answer"]
+
+    split["split"].update(state="matched", report_id="R3")
+    split.update(
+        current_status="breached",
+        current={
+            "snapshot_id": "R3",
+            "at": "2025-05-07T11:11:00Z",
+            "published_at": "2025-05-07T11:12:00Z",
+            "net_delta": "-63.00",
+            "exposure": "63.00",
+            "breach_amount": "3.00",
+            "breached": True,
+        },
+    )
+    reply = check(question, lambda: split)
+    assert reply["fact"] == split and reply["citations"] == [
+        dict(**split["ref"], evidence_id="case")
+    ]
+    assert "有效成交 F1，已撤销 F2" in reply["answer"] and "重复投递 1" in reply["answer"]
+    assert "报告净 Delta -63.00，超限量 3.00" in reply["answer"]
+    assert "最新截面超限" in reply["answer"] and "仍超限" not in reply["answer"]
+
+
+@pytest.mark.parametrize("state", ["no_events", "missing_fill", "sequence_gap"])
+def test_missing_event_never_implies_zero_or_recovery(split, state):
+    pending = ["F2"] if state == "missing_fill" else []
+    split["split"].update(
+        state=state,
+        active=[],
+        busted=[],
+        pending=pending,
+        expected_net=None,
+        through_seq=0 if state == "no_events" else 3,
+        duplicates=0,
+        report_id=None,
+    )
+    text = check("核对这笔拆单对冲。", lambda: split)["answer"]
+    assert "有效成交 待核，已撤销 待核" in text and "对账预期净 Delta 待核" in text
+    assert "当前风险待核实" in text and "最新截面未超限" not in text
+    assert ("待补原成交 F2" in text) == bool(pending)
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "工单 OT-32",
+        "委托号为 R-91",
+        "订单 OT-32 或 OT-33",
+        "成交编号 F99",
+        "order id X1",
+        "fill id F10",
+        "交易台 OTHER",
+        "昨天",
+    ],
+)
+def test_split_mismatch_cannot_select_another_order(split, suffix):
+    result = check("请核查对冲成交，" + suffix, lambda: split)
+    assert result["status"] == "failed" and not result["citations"]
+    assert "fact" not in result and "OT-32" not in str(result)
+
+
+def test_split_reject_changed_observation_or_absent_matched_report(split):
+    original = split["split"].copy()
+    source = Mock(side_effect=[split, {**split, "split": {**original, "duplicates": 2}}])
+    assert check("核查对冲拆单", source)["status"] == "failed"
+    split["split"]["state"] = "matched"
+    assert check("核查对冲撤销", lambda: split)["status"] == "failed"

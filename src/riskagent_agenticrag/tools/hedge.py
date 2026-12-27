@@ -14,7 +14,8 @@ HedgeSource = Callable[[], dict[str, Any]]
 _HEDGE = re.compile(r"对冲(?!基金)|套保|套期保值|\bhedg(?:e[ds]?|ing)\b(?!\s+funds?\b)", re.I)
 _CHECK = re.compile(
     r"交易员|成交|入账|漏录|收盘|超限|预警|警报|告警|销警|工单|已[做经]|做了|仍|还在|核[查对]"
-    r"|\b(?:trader?|fill|booking|breach|limit|alert|still|ticket|case|desk)\b",
+    r"|拆单|撤销|重复投递|委托(?:编号|号)"
+    r"|\b(?:trader?|fills?|bust|booking|breach|limit|alert|still|ticket|case|desk)\b",
     re.I,
 )
 # Explicit identifiers can veto a mismatch. They never select another case.
@@ -22,8 +23,22 @@ _IDS = (
     (r"工单(?:编号|号)?|案号|\b(?:case|ticket)(?:\s+id)?\b", "case_id"),
     (r"账簿|\bbook\b", "book"),
     (r"标的(?:代码)?|\bsecurity(?:\s+id)?\b", "security_id"),
-    (r"成交(?:编号|号)|\btrade\s+id\b", "trade_id"),
 )
+_TRADE = ((r"成交(?:编号|号)|\btrade\s+id\b", "trade_id"),)
+_LOTS = (
+    (r"成交(?:编号|号|ID|(?=\s+[a-z]))|\b(?:trade|fill)\s+id\b", "trade_id"),
+    (r"(?:委托|订单)(?:编号|号|ID)?|\border(?:\s+id)?\b", "order_id"),
+)
+_SPLIT = {
+    "no_events": "尚无成交或撤销记录，请核对交易回报。",
+    "missing_fill": "撤销已到，所指的原成交尚未到，请补查原始成交。",
+    "sequence_gap": "回报序号不连续，请补查缺失的回报。",
+    "no_report": "尚无后续正式报告，请索取更新。",
+    "report_ahead": "报告覆盖的回报序号领先，请补齐上游回报。",
+    "stale_report": "报告尚未覆盖最新变动，请等待新报告。",
+    "mismatch": "报告持仓与对账结果不符，请逐行核对。",
+    "matched": "报告已与有效持仓核对一致。",
+}
 _CAUSE = {
     "unverified": "未见确认成交。请提供成交编号，由中台核对确认记录和账簿。",
     "post_cutoff": "截止后成交。该笔不能改写原收盘报告。",
@@ -57,10 +72,17 @@ def _matches(question: str, fact: dict) -> bool:
         return False
     if re.search(r"今天|昨天|昨日|明天|\b(today|yesterday|tomorrow)\b", question, re.I):
         return False
-    for tag, key in _IDS:
-        values = re.findall(rf'(?:{tag})\s*[:：#=]?\s*["“]?([a-z0-9_./-]+)', question, re.I)
-        value = (fact["trade"] or {}).get(key) if key == "trade_id" else fact[key]
-        if values and values != [value]:
+    split = fact.get("split", {})
+    allowed = {key: [fact[key]] for key in ("case_id", "book", "security_id")}
+    allowed["order_id"] = [split.get("order_id")]
+    allowed["trade_id"] = (
+        split["active"] + split["busted"] + split["pending"]
+        if split
+        else [(fact["trade"] or {}).get("trade_id")]
+    )
+    for tag, key in _IDS + (_LOTS if split else _TRADE):
+        values = re.findall(rf'(?:{tag})\s*[:：#=为是]?\s*["“]?([a-z0-9_./-]+)', question, re.I)
+        if values and (len(values) != 1 or values[0] not in allowed[key]):
             return False
     if re.search(r"(?:或|和|、|与|\b(?:and|or|vs)\b)\s*[a-z][a-z_-]*\d", question, re.I):
         return False
@@ -84,6 +106,48 @@ def _summary(label: str, row: dict) -> str:
     )
 
 
+def _split_lines(fact: dict) -> list[str]:
+    """Never substitute a provisional calculation for an independent risk report."""
+    split, current = fact["split"], fact["current"]
+    state, net = split["state"], split["expected_net"]
+    if (
+        (state == "matched") != (current is not None)
+        or (net is None) != (state in {"no_events", "missing_fill", "sequence_gap"})
+        or fact["close_status"] != "original"
+        or fact["close"] != fact["original"]
+    ):
+        raise ValueError("inconsistent_observation")
+
+    def lots(key: str) -> str:
+        return (",".join(split[key]) or "无") if net is not None else "待核"
+
+    lines = [
+        f"委托 {split['order_id']}，有效成交 {lots('active')}，已撤销 {lots('busted')}。"
+        f"重复投递 {split['duplicates']} 次，不重复计入。[case]",
+        f"对账预期净 Delta {net or '待核'}，仅按初报和可见回报核算。[case]",
+        f"核对状态 {state}。{_SPLIT[state]}[case]",
+    ]
+    if split["pending"]:
+        lines.append(f"待补原成交 {','.join(split['pending'])}。[case]")
+    if current is None:
+        lines.append("当前风险待核实。保留原收盘结论。[case]")
+    else:
+        status = "breached" if current["breached"] else "within_limit"
+        if (
+            current["snapshot_id"] != split["report_id"]
+            or current["net_delta"] != net
+            or fact["current_status"] != status
+        ):
+            raise ValueError("conflicting_report")
+        lines.append(
+            f"后续报告 {current['snapshot_id']}（{current['at']}），"
+            f"报告净 Delta {current['net_delta']}，超限量 {current['breach_amount']}。[case]"
+        )
+        verdict = "最新截面超限，请继续跟进。" if current["breached"] else _CURRENT[status]
+        lines.append(verdict + "[case]")
+    return lines
+
+
 def _answer(fact: dict) -> str:
     label = "模拟" if fact["synthetic"] else "业务"
     lines = [
@@ -92,15 +156,18 @@ def _answer(fact: dict) -> str:
         f"核查时点 {fact['as_of']}，收盘截止 {fact['cutoff']}，规则 {fact['rule_id']}，"
         f"限额 {fact['limit']}。[case]",
         _summary("初报", fact["original"]),
-        _CAUSE[fact["cause"]] + "[case]",
     ]
-    if fact["close_status"] == "restated":
-        lines.append(_summary("收盘更正", fact["close"]))
+    if fact["schema"] == "risk.hedge.v2":
+        lines.extend(_split_lines(fact))
     else:
-        lines.append(_CLOSE[fact["close_status"]] + "[case]")
-    if fact["current"] is not None:
-        lines.append(_summary("当前", fact["current"]))
-    lines.append(_CURRENT[fact["current_status"]] + "[case]")
+        lines.append(_CAUSE[fact["cause"]] + "[case]")
+        if fact["close_status"] == "restated":
+            lines.append(_summary("收盘更正", fact["close"]))
+        else:
+            lines.append(_CLOSE[fact["close_status"]] + "[case]")
+        if fact["current"] is not None:
+            lines.append(_summary("当前", fact["current"]))
+        lines.append(_CURRENT[fact["current_status"]] + "[case]")
     lines.append("仅核查已发布的记录，未销警、改限额或提交审批。")
     return "\n".join(lines)
 
@@ -118,13 +185,14 @@ def query_hedge(question: str, *, source: HedgeSource | None) -> dict[str, Any]:
         raw = json.dumps(source(), sort_keys=True, allow_nan=False)
         fact = json.loads(raw)
         if (
-            fact["schema"] != "risk.hedge.v1"
+            fact["schema"] not in {"risk.hedge.v1", "risk.hedge.v2"}
             or fact["unit"] != "raw_position_delta"
             or type(fact["synthetic"]) is not bool
             or not _reference(fact["ref"])
             or fact["ref"]["source"] != f"hedge-{fact['case_id']}.txt"
             or (fact["current"] is None) != (fact["current_status"] == "unknown")
-            or (fact["trade"] is None) != (fact["cause"] == "unverified")
+            or (fact["schema"] == "risk.hedge.v2") != ("split" in fact)
+            or ("split" not in fact and (fact["trade"] is None) != (fact["cause"] == "unverified"))
             or not _matches(question, fact)
         ):
             return failed

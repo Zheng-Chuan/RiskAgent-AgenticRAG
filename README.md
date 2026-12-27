@@ -49,6 +49,29 @@ report = RiskAgentSystem(hedge_source=source).chat(
 
 Python 入口无需模型或文本索引，默认服务没有绑定任何接收人的工单。运行 `python -m pytest -o addopts= -q tests/unit/test_hedge.py` 可检查模拟场景。
 
+### 换会话继续核查
+
+每次继续办理时用 `resume_source` 绑定一张已授权拆单工单。登录主体、当前会话和跟踪号由可信宿主确认。即使沿用同一跟踪号，新会话也必须重新绑定。
+
+```python
+from riskagent_agenticrag.app import RiskAgentSystem
+from riskagent_agenticrag.tools.hedge import resume_source
+
+source = resume_source(
+    resolve=load_live_grant,
+    read=read_current_hedge,
+    subject=user_id,
+    session_id=authenticated_session,
+    tracking_id=assigned_tracking_id,
+)
+question = "工单 SC1，上次对冲撤销的核查有新报告了吗？"
+report = RiskAgentSystem(hedge_source=source).chat(question)
+```
+
+- `load_live_grant()` 从当前授权和工单服务实时取回 `subject`、`session_id`、`tracking_id`、`case_id`、`order_id`、`as_of`、`ref`、`revision`、`expires`、`synthetic` 十个字段，权限缺失或工单有歧义时返回 `None`。`revision` 为授权版本字符串，`expires` 是固定的 Unix 到期秒数。`ref` 含原件名、发布者、发布版本和内容摘要。
+- `read_current_hedge()` 按服务自己的读取身份从 RiskData 加载本次 `risk.hedge.v2` 事实。旧聊天记录、先前的模型答复和客户端提交的授权内容均不能充当回调。持久等待、唤醒和处置回执由宿主维护。
+- 读取前后均重取授权，交付前重新读取一次来源。授权、版本或证据中途变化时，不返回业务事实、引用或先前答复。此处执行只读核查，不提供跨服务事务保证。
+
 ## 跨轮提问与工具交接
 
 从 FX 交易台切换到另一交易台时，请在新问题中明确本次交易台和日期。当前轮缺字段时不沿用上一轮的工具参数。两条问答路径都不重放聊天记录。对“它有什么特点”一类简单指代，只尝试从上一条用户定义问题提取单一概念，不把助手答复、历史数值和业务指令交给下游。复杂跨轮比较仍需重述范围。

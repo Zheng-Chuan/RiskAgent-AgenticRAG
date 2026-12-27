@@ -1,11 +1,12 @@
 """Only the host can choose the investigation. No remote text index or model."""
 
+from time import time
 from unittest.mock import Mock, call
 
 import pytest
 
 from riskagent_agenticrag.app import RiskAgentSystem
-from riskagent_agenticrag.tools.hedge import is_hedge_check
+from riskagent_agenticrag.tools.hedge import is_hedge_check, resume_source
 
 
 @pytest.fixture
@@ -278,3 +279,122 @@ def test_split_reject_changed_observation_or_absent_matched_report(split):
     assert check("核查对冲拆单", source)["status"] == "failed"
     split["split"]["state"] = "matched"
     assert check("核查对冲撤销", lambda: split)["status"] == "failed"
+
+
+@pytest.fixture
+def grant(split):
+    return {
+        "subject": "risk-user",
+        "session_id": "new-session",
+        "tracking_id": "ticket-83",
+        "case_id": split["case_id"],
+        "order_id": split["split"]["order_id"],
+        "as_of": split["as_of"],
+        "ref": split["ref"].copy(),
+        "synthetic": split["synthetic"],
+        "revision": "r4",
+        "expires": int(time()) + 60,
+    }
+
+
+def bound(resolve, read):
+    return resume_source(
+        resolve=resolve,
+        read=read,
+        subject="risk-user",
+        session_id="new-session",
+        tracking_id="ticket-83",
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("subject", "other-user"),
+        ("session_id", "old-session"),
+        ("tracking_id", "another-ticket"),
+        ("revision", ""),
+        ("expires", 0),
+        ("approved", True),
+    ],
+)
+def test_resume_rejects_invalid_session_before_read(split, grant, field, value):
+    grant[field] = value
+    read = Mock(return_value=split)
+    reply = follow_up(bound(lambda: grant, read))
+    assert not reply["citations"] and "fact" not in reply
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["case_id", "order_id", "as_of", "synthetic", "publisher", "document_version", "content_hash"],
+)
+def test_no_resume_with_stale_or_cross_order_reference(split, grant, field):
+    if field in grant["ref"]:
+        grant["ref"][field] = {
+            "publisher": "another-desk",
+            "document_version": 1,
+            "content_hash": "c" * 64,
+        }[field]
+    else:
+        grant[field] = False if field == "synthetic" else "other"
+    reply = follow_up(bound(lambda: grant, lambda: split))
+    assert not reply["citations"] and "fact" not in reply
+    assert split["case_id"] not in str(reply)
+
+
+@pytest.mark.parametrize("moment", ["first_read", "last_read", "after_draft"])
+def test_resume_grant_is_not_a_mutable_alias(split, grant, moment):
+    def read():
+        if (moment == "first_read" and reader.call_count == 1) or (
+            moment == "last_read" and reader.call_count == 2
+        ):
+            grant["revision"] = "r5"
+        return split
+
+    def resolve():
+        if moment == "after_draft" and resolver.call_count == 3:
+            return None
+        return grant
+
+    reader, resolver = Mock(side_effect=read), Mock(side_effect=resolve)
+    reply = follow_up(bound(resolver, reader))
+    assert "fact" not in reply and not reply["citations"]
+    assert reader.call_count == (2 if moment == "last_read" else 1)
+
+
+def follow_up(source):
+    return check("工单 R-91，上次对冲撤销的核查有新报告了吗？", source)
+
+
+def test_resume_does_not_accept_session_history_as_evidence(split, grant):
+    source = bound(lambda: grant, lambda: split)
+    reply = follow_up(source)
+    assert reply == follow_up(lambda: split)
+    assert reply["status"] == "ok" and "当前风险待核实" in reply["answer"]
+    assert all(
+        x not in str(reply)
+        for x in ("risk-user", "old-session", "new-session", "ticket-83", "8888")
+    )
+    grant["revision"] = "r5"
+    assert follow_up(source)["status"] == "failed"
+    assert follow_up(bound(lambda: grant, lambda: split))["status"] == "ok"
+
+
+def test_resume_requires_new_binding_in_next_session(split, grant):
+    old = bound(lambda: grant, lambda: split)
+    assert follow_up(old)["status"] == "ok"
+    grant["session_id"] = "third-session"
+    assert "fact" not in follow_up(old)
+    fresh = resume_source(
+        resolve=lambda: grant,
+        read=lambda: split,
+        subject=grant["subject"],
+        session_id=grant["session_id"],
+        tracking_id=grant["tracking_id"],
+    )
+    assert follow_up(fresh)["status"] == "ok"
+    split["answer"] = "old-session-answer"
+    reply = follow_up(fresh)
+    assert "fact" not in reply and "old-session-answer" not in str(reply)

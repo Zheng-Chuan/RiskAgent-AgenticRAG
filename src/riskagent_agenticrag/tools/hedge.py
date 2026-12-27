@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from copy import deepcopy
+from time import time
 from typing import Any
 
 from .exposure import _reference, unavailable
@@ -170,6 +172,71 @@ def _answer(fact: dict) -> str:
         lines.append(_CURRENT[fact["current_status"]] + "[case]")
     lines.append("仅核查已发布的记录，未销警、改限额或提交审批。")
     return "\n".join(lines)
+
+
+def resume_source(
+    *,
+    resolve: Callable[[], dict | None],
+    read: Callable[[], dict],
+    subject: str,
+    session_id: str,
+    tracking_id: str,
+) -> Callable[[], dict]:
+    """Bind a fresh host session to one durable split-order observation per request."""
+    identity = {"subject": subject, "session_id": session_id, "tracking_id": tracking_id}
+    pinned: dict | None = None
+
+    def authorize() -> dict:
+        nonlocal pinned
+        # A host can reuse and mutate its grant in place while an answer is drafted.
+        grant = deepcopy(resolve())
+        labels = ("case_id", "order_id", "as_of", "revision")
+        if (
+            type(grant) is not dict
+            or grant.keys() != {*identity, *labels, "expires", "synthetic", "ref"}
+            or any(grant[key] != value for key, value in identity.items())
+            or not all(type(grant[k]) is str and grant[k].strip() for k in (*identity, *labels))
+            or type(grant["expires"]) is not int
+            or grant["expires"] <= time()
+            or type(grant["synthetic"]) is not bool
+            or (pinned is not None and grant != pinned)
+        ):
+            raise PermissionError("invalid_resume_grant")
+        ref = grant["ref"]
+        if (
+            type(ref) is not dict
+            or ref.keys() != {"source", "publisher", "document_version", "content_hash"}
+            or ref["source"] != f"hedge-{grant['case_id']}.txt"
+            or not _reference(ref)
+        ):
+            raise PermissionError("invalid_release_binding")
+        pinned = grant
+        return grant
+
+    def guarded() -> dict:
+        grant = authorize()
+        fact = deepcopy(read())
+        authorize()
+        # A saved answer or a dispatch receipt cannot travel as a source attribute.
+        fields = (
+            "schema case_id desk book security_id currency unit synthetic cutoff as_of "
+            "limit rule_id close_status current_status original close current ref split"
+        )
+        if (
+            type(fact) is not dict
+            or fact.keys() != set(fields.split())
+            or fact["schema"] != "risk.hedge.v2"
+            or fact["case_id"] != grant["case_id"]
+            or fact["split"]["order_id"] != grant["order_id"]
+            or fact["synthetic"] is not grant["synthetic"]
+            or fact["as_of"] != grant["as_of"]
+            or type(fact["ref"]["document_version"]) is not int
+            or fact["ref"] != grant["ref"]
+        ):
+            raise PermissionError("unbound_observation")
+        return fact
+
+    return guarded
 
 
 def query_hedge(question: str, *, source: HedgeSource | None) -> dict[str, Any]:

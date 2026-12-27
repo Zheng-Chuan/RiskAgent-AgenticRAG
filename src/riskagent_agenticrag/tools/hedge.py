@@ -94,8 +94,15 @@ def _matches(question: str, fact: dict) -> bool:
             rf'(?:\bdesk\b|交易台)\s*[：:=]?\s*["“]?{desk}(?![a-z0-9_/-])'
             rf"|(?<![a-z0-9_/-]){desk}\s*交易台"
         )
-        if len(re.findall(r"\bdesk\b|交易台", question, re.I)) != 1 or not re.search(
-            named, question, re.I
+        # Joint subjects name two roles, not a desk identifier. No prefix,
+        # second desk reference, arbitrary name or explicit selector is allowed.
+        roles = re.search(
+            r"(?:^|[。！？；，])\s*交易台\s*(?:和|与|及|、)\s*"
+            r"(?:中台|后台|风控|清算|运营|合规)(?:人员|部门|岗)?(?:各|均|都|同时|分别|双方)",
+            question,
+        )
+        if len(re.findall(r"\bdesk\b|交易台", question, re.I)) != 1 or not (
+            roles or re.search(named, question, re.I)
         ):
             return False
     return True

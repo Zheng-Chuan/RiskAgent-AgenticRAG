@@ -19,6 +19,7 @@ from riskagent_agenticrag.orchestration.langgraph_runner import (
 from riskagent_agenticrag.rag.pipeline import extract_citations
 from riskagent_agenticrag.rag.retriever_factory import build_retriever
 from riskagent_agenticrag.tools.exposure import ExposureSource, query_exposure, unavailable
+from riskagent_agenticrag.tools.hedge import HedgeSource, is_hedge_check, query_hedge
 
 # The generation contract explicitly reserves this line for an unverifiable core answer.
 _MISSING_CORE = re.compile(r"\A\s*(?:(?:1[.)]\s*)?TL;?DR\s*:?\s+)?(?:[-*]\s*)?Missing evidence:", re.I)
@@ -75,8 +76,11 @@ def _knowledge_question(question: str, history: list[tuple[str, str]] | None) ->
 class RiskAgentSystem:
     """RiskAgent RAG 系统核心类"""
 
-    def __init__(self, *, exposure_source: ExposureSource | None = None):
+    def __init__(
+        self, *, exposure_source: ExposureSource | None = None, hedge_source: HedgeSource | None = None
+    ):
         self._exposure_source = exposure_source
+        self._hedge_source = hedge_source
         self._retriever = None
         self._retriever_persist_dir = None
         # 初始化时配置 LangSmith
@@ -111,6 +115,8 @@ class RiskAgentSystem:
         if "Current question:\n" in question:
             # A client cannot manufacture the legacy transcript separator.
             return unavailable()
+        if is_hedge_check(question):
+            return query_hedge(question, source=getattr(self, "_hedge_source", None))
         desk_named = re.search(r"\bdesk\b|交易台", question, re.I)
         dated = re.search(r"\d{4}-\d{2}-\d{2}", question)
         metric = re.search(r"\b(?:delta|exposure|breach|limit)\b|敞口|限额|超限", question, re.I)

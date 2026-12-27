@@ -49,6 +49,12 @@ report = RiskAgentSystem(hedge_source=source).chat(
 
 Python 入口无需模型或文本索引，默认服务没有绑定任何接收人的工单。运行 `python -m pytest -o addopts= -q tests/unit/test_hedge.py` 可检查模拟场景。
 
+### 已复核工单的问题范围
+
+宿主用当前身份和授权读取一张工单后，可调用 `riskagent_agenticrag.tools.hedge.question_matches(question, fact=fact)`。该函数只返回布尔值。它检查单笔或拆单台账的字段、来源、时间顺序和最新超限报告，再核对问题中明确指定的工单、交易台、账簿、成交、委托、标的和快照。显式快照须指向后续报告，日期按收盘日核对。相对日期、冲突编号及隐藏控制字符会被拒绝。
+
+“请给下一班列出依据”和 “Explain this case” 都可沿用已绑定范围。返回 `True` 仅表示未发现范围冲突。字面检查无法识别所有别名和隐含指代，也不判断用户期望的交付形式。宿主仍须核实真实来源、分派与版本，并在交付前复查权限。问题文本不能用于选单或授权。原有只读核查入口仍可处理待核报告。离线用例见 `tests/unit/test_review_scope.py`。
+
 ### 按方向查证，不跨工单取材料
 
 当已核对的后续报告仍显示超限时，宿主为本次请求创建 `tools.inquiry.EvidenceSession`。绑定同一主单的实时核查函数和 RiskData 的 `EvidenceSource`，分别使用主单和补证的指定发布者。调用者只能传入 `fills`、`mandate`、`positions` 中尚未查过的方向。最多查三项，不能指定数据库、文件路径或另一张工单。

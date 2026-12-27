@@ -9,6 +9,8 @@ from copy import deepcopy
 from time import time
 from typing import Any
 
+from ._review_fact import reviewed_breach
+from ._review_scope import text_permits
 from .exposure import _reference, unavailable
 
 HedgeSource = Callable[[], dict[str, Any]]
@@ -63,6 +65,18 @@ def is_hedge_check(question: str) -> bool:
         if not re.search(r"交易台|工单|成交编号|\d|\b(?:case|ticket|desk)\b", question, re.I):
             return False
     return bool(_HEDGE.search(question) and _CHECK.search(question))
+
+
+def question_matches(question: str, *, fact: dict) -> bool:
+    """Veto conflicting text for a host-reviewed current breach. Never select or grant a case."""
+    try:
+        return (
+            reviewed_breach(fact)
+            and ("split" in fact or fact["cause"] in _CAUSE)
+            and text_permits(question, fact)
+        )
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+        return False
 
 
 def _matches(question: str, fact: dict) -> bool:

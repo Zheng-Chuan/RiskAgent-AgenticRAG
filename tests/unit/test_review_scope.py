@@ -185,3 +185,58 @@ def test_split_orders_require_independent_current_confirmation(split, reviewed):
     assert not question_matches("fill OT-32", fact=split)
     split["split"]["active"].append("F2")
     assert not question_matches("Explain", fact=split)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "工单 12345 的原文呢？",
+        "abc 工单的原文呢？",
+        "工单 abc 的原文呢？",
+        "ticket xyz, show the evidence",
+        "case 12345",
+        "工单华东期权的依据？",
+        "交易台是华南利率",
+        "工单为华南利率",
+        "交易台上海期权的依据？",
+        "上海期权交易台的记录",
+        "交易台 Listed Options，工单 abc",
+        "工单 R-91 或 abc",
+        "报告 first",
+        "report first",
+        "快照 first",
+        "报告 007",
+        "工单 R-91、报告 first",
+    ],
+)
+def test_identifier_shape_does_not_turn_a_conflict_into_a_bare_noun(reviewed, text):
+    assert not question_matches(text, fact=reviewed)
+    result = base.check("核查对冲超限，" + text, lambda: reviewed)
+    assert result["status"] == "failed"
+    assert "fact" not in result and not result["citations"]
+
+
+@pytest.mark.parametrize("case_id", ["12345", "90000012", "abc", "华东期权"])
+def test_exact_identifiers_do_not_need_an_uppercase_prefix(reviewed, case_id):
+    reviewed["case_id"] = case_id
+    reviewed["ref"]["source"] = f"hedge-{case_id}.txt"
+    reviewed["desk"] = "上海期权"
+    text = f"工单{case_id}，交易台是上海期权的报告 N-27，对冲后为什么还超限？"
+    assert question_matches(text, fact=reviewed)
+    assert base.check(text, lambda: reviewed)["status"] == "ok"
+    assert not question_matches(text.replace("上海期权", "上海期权二部"), fact=reviewed)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "请核对一下工单明细，交易台是否已对冲？",
+        "最新报告显示什么？订单全部成交了吗？",
+        "Is this case still open? What does the current report show?",
+        "desk Delta book, why is the exposure still high?",
+    ],
+)
+def test_roles_and_predicates_are_not_identifiers(reviewed, question):
+    reviewed["desk"] = "Delta book"
+    assert question_matches(question, fact=reviewed)
+    assert base.check("核查对冲超限，" + question, lambda: reviewed)["status"] == "ok"

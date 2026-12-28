@@ -22,17 +22,6 @@ _CHECK = re.compile(
     r"|\b(?:trader?|fills?|bust|booking|breach|limit|alert|still|ticket|case|desk)\b",
     re.I,
 )
-# Explicit identifiers can veto a mismatch. They never select another case.
-_IDS = (
-    (r"工单(?:编号|号)?|案号|\b(?:case|ticket)(?:\s+id)?\b", "case_id"),
-    (r"账簿|\bbook\b", "book"),
-    (r"标的(?:代码)?|\bsecurity(?:\s+id)?\b", "security_id"),
-)
-_TRADE = ((r"成交(?:编号|号)|\btrade\s+id\b", "trade_id"),)
-_LOTS = (
-    (r"成交(?:编号|号|ID|(?=\s+[a-z]))|\b(?:trade|fill)\s+id\b", "trade_id"),
-    (r"(?:委托|订单)(?:编号|号|ID)?|\border(?:\s+id)?\b", "order_id"),
-)
 _SPLIT = {
     "no_events": "尚无成交或撤销记录，请核对交易回报。",
     "missing_fill": "撤销已到，所指的原成交尚未到，请补查原始成交。",
@@ -80,46 +69,8 @@ def question_matches(question: str, *, fact: dict) -> bool:
 
 
 def _matches(question: str, fact: dict) -> bool:
-    days = [
-        f"{year}-{int(month):02}-{int(day):02}"
-        for year, month, day in re.findall(r"(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})", question)
-    ]
-    if days and days != [fact["cutoff"][:10]]:
-        return False
-    if re.search(r"今天|昨天|昨日|明天|\b(today|yesterday|tomorrow)\b", question, re.I):
-        return False
-    split = fact.get("split", {})
-    allowed = {key: [fact[key]] for key in ("case_id", "book", "security_id")}
-    allowed["order_id"] = [split.get("order_id")]
-    allowed["trade_id"] = (
-        split["active"] + split["busted"] + split["pending"]
-        if split
-        else [(fact["trade"] or {}).get("trade_id")]
-    )
-    for tag, key in _IDS + (_LOTS if split else _TRADE):
-        values = re.findall(rf'(?:{tag})\s*[:：#=为是]?\s*["“]?([a-z0-9_./-]+)', question, re.I)
-        if values and (len(values) != 1 or values[0] not in allowed[key]):
-            return False
-    if re.search(r"(?:或|和|、|与|\b(?:and|or|vs)\b)\s*[a-z][a-z_-]*\d", question, re.I):
-        return False
-    if re.search(r"\bdesk\b|交易台", question, re.I):
-        desk = re.escape(fact["desk"])
-        named = (
-            rf'(?:\bdesk\b|交易台)\s*[：:=]?\s*["“]?{desk}(?![a-z0-9_/-])'
-            rf"|(?<![a-z0-9_/-]){desk}\s*交易台"
-        )
-        # Joint subjects name two roles, not a desk identifier. No prefix,
-        # second desk reference, arbitrary name or explicit selector is allowed.
-        roles = re.search(
-            r"(?:^|[。！？；，])\s*交易台\s*(?:和|与|及|、)\s*"
-            r"(?:中台|后台|风控|清算|运营|合规)(?:人员|部门|岗)?(?:各|均|都|同时|分别|双方)",
-            question,
-        )
-        if len(re.findall(r"\bdesk\b|交易台", question, re.I)) != 1 or not (
-            roles or re.search(named, question, re.I)
-        ):
-            return False
-    return True
+    # The host can open a bound investigation without a natural language turn.
+    return question == "" or text_permits(question, fact)
 
 
 def _summary(label: str, row: dict) -> str:

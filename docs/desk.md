@@ -105,3 +105,28 @@ report = RiskAgentSystem(hedge_source=source).chat(question)
 - `load_live_grant()` 从当前授权和工单服务实时取回 `subject`、`session_id`、`tracking_id`、`case_id`、`order_id`、`as_of`、`ref`、`revision`、`expires`、`synthetic` 十个字段，权限缺失或工单有歧义时返回 `None`。`revision` 为授权版本字符串，`expires` 是固定的 Unix 到期秒数。`ref` 含原件名、发布者、发布版本和内容摘要。
 - `read_current_hedge()` 按服务自己的读取身份从 RiskData 加载本次 `risk.hedge.v2` 事实。旧聊天记录、先前的模型答复和客户端提交的授权内容均不能充当回调。持久等待、唤醒和处置回执由宿主维护。
 - 读取前后均重取授权，交付前重新读取一次来源。授权、版本或证据中途变化时，不返回业务事实、引用或先前答复。此处执行只读核查，不提供跨服务事务保证。
+
+<a id="market-session"></a>
+## 第 36 轮 · 为什么已经拿到报价还要再读一次？
+
+调查开始时看到的行情，交付前可能已经更正。先前尚未到达的前台估值也可能在此时发布。宿主为每笔工单新建一个 [MarketSession](../src/riskagent_agenticrag/tools/market.py)，绑定交易台、交易号、工单号、带时区的核查时点、报告币种、调查类型和模拟标识。当前报告币种限定为 USD。
+
+| 调查类型 | 先取 | 后续可按需查询 | 来源约束 |
+|---|---|---|---|
+| 行情异常 | `report` | 持仓 `positions`、报价 `quote`、同级报价 `peer`、汇率 `fx` | 两份报价须来自不同的受信发布者 |
+| 估值差异 | `report` | 前台 `front`、风控 `risk`、合约 `terms` | 前台和风控须来自不同的受信发布者 |
+
+```python
+from riskagent_agenticrag.tools.market import MarketSession
+
+session = MarketSession(scope=scope, read=source, publishers=publishers)
+report = session.fetch("report")
+# 宿主根据核查结果决定下一步，逐项调用 session.fetch(topic)
+session.recheck()
+```
+
+`source` 是宿主绑定的 RiskData 读者，负责原文摘要、发布状态与读取权限。宿主提供当前调查类型的全部发布者映射。会话只收主题名，逐份核对范围、来源文件名、发布者、正整数版本和摘要格式。发布时间是否过旧、汇率是否一致、重算能解释多少差额，交给业务规则核实。
+
+只有未发布时才返回 `None`。无权读取、来源错绑和重复取证会终止会话。交付前重新读取每个已查询的主题，包括原来缺失的材料。任何变化均阻止本次交付，重新调查须再次授权。复查逐项进行，不能保证多个来源的跨库事务一致性。
+
+这是受信宿主调用的只读接口。默认 HTTP 问答不会按用户文字选择账户、发布者或来源。用 `python -m pytest -q tests/unit/test_market.py` 核对临时撤权、交付前修订、跨台串单和缺证补齐。

@@ -14,7 +14,7 @@
 | 合并原问和改写候选 | [检索编排](src/riskagent_agenticrag/orchestration/nodes.py) → [证据选择](src/riskagent_agenticrag/rag/evidence_plan.py) |
 | 核实回答 | [校验器](src/riskagent_agenticrag/validators/) · [对外结果测试](tests/unit/test_public_result.py) |
 
-[交易台和对冲核查](docs/desk.md)使用宿主绑定的受信数据源。普通知识问答不能自行查询指定账户或办理业务。
+[交易台和对冲核查](docs/desk.md)与[行情、估值补证](docs/desk.md#market-session)使用宿主绑定的受信数据源。普通知识问答不能自行查询指定账户或办理业务。
 
 ## 本地检查
 

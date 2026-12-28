@@ -14,7 +14,7 @@
 
 - [配置、索引与本地运行](running.md)
 - [检索流程与证据校验](retrieval.md)
-- [绑定交易台与对冲工单](desk.md)
+- [绑定交易台与对冲工单](desk.md) · [行情与估值的交付前复核](desk.md#market-session)
 - [第 35 轮开发集分组与证据对照](baselines.md#dev-families) · [早期评测记录](baselines.md)
 - [历史实验报告目录](evaluations/)
 

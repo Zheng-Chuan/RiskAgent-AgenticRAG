@@ -28,4 +28,4 @@ python -m pytest -q tests/unit/test_turn_isolation.py tests/unit/test_public_res
 
 第 23 轮开发集主证据前五命中 56/58，逐句支撑 78/80。前者按问题统计，后者按待核句子统计。等价改写试验使用单独的样本。
 
-[早期对照](docs/baselines.md) · [v0.17.0 发布记录](docs/releases/v0.17.0.md) · [GitHub Release](https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/tag/v0.17.0)
+[开发集分组与证据对照](docs/baselines.md#dev-families) · [早期对照](docs/baselines.md) · [v0.17.0 发布记录](docs/releases/v0.17.0.md) · [GitHub Release](https://github.com/Zheng-Chuan/RiskAgent-AgenticRAG/releases/tag/v0.17.0)

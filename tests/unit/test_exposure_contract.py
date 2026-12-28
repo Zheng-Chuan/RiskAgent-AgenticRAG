@@ -251,3 +251,31 @@ def test_visible_catalog_rechecked_at_delivery(change, monkeypatch):
     else:
         with pytest.raises(PermissionError):
             nodes.node_validate_and_save(state)
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("as_of", "2025-03-05"),
+        ("desk", "Other"),
+        ("rule_version", "v3"),
+        ("rule_ref", None),
+        ("breach_amount", "80.24"),
+    ],
+)
+def test_single_evidence_change_before_delivery_withholds_claims(fact, field, value):
+    """Keep the same read request and first snapshot, varying only one field at delivery."""
+    question = "核查 2025-03-06 的 Listed Options 交易台敞口"
+    changed = {**fact, field: value}
+    assert [key for key in fact if fact[key] != changed[key]] == [field]
+    reader = Mock(side_effect=[fact, fact, fact, changed])
+    app = RiskAgentSystem(exposure_source=reader)
+    control = app.chat(question)
+    variant = app.chat(question)
+    assert [call.args for call in reader.call_args_list] == [("Listed Options", "2025-03-06")] * 4
+    assert control["status"] == "ok" and control["fact"] == fact
+    assert control["claims"][-1]["evidence_ids"] == ["positions", "rule"]
+    assert variant["status"] == "failed"
+    assert variant["failure_reason"]["category"] == "evidence_incomplete"
+    assert "fact" not in variant and "430.25" not in variant["answer"]
+    assert not any(variant[key] for key in ("claims", "citations", "evidence_set", "tool_traces"))

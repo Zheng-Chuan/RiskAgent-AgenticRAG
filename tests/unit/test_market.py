@@ -18,9 +18,11 @@ def _bound(kind="market"):
         "currency": "USD",
         "as_of": "2026-06-15T08:30:00Z",
     }
-    topics = (
-        ("quote", "peer", "positions", "fx") if kind == "market" else ("front", "risk", "terms")
-    )
+    topics = {
+        "market": ("quote", "peer", "positions", "fx"),
+        "valuation": ("front", "risk", "terms"),
+        "margin": ("agreement", "portfolio", "collateral", "ledger"),
+    }[kind]
     publishers = {k: f"office-{k}" for k in ("report", *topics)}
     cards = {
         k: {
@@ -39,11 +41,11 @@ def _bound(kind="market"):
     return {"scope": scope, "publishers": publishers, "read": Mock(side_effect=cards.get)}, cards
 
 
-@pytest.mark.parametrize("kind", ["market", "valuation"])
+@pytest.mark.parametrize("kind", ["market", "valuation", "margin"])
 def test_scoped_read_rechecks_only_selected_topics_and_is_single_use(kind):
     args, cards = _bound(kind)
     session = MarketSession(**args)
-    topics = list(cards)[:3]
+    topics = list(cards)
     args["scope"]["trade_id"] = "T1"
     args["publishers"].clear()
     for topic in topics:
@@ -119,7 +121,13 @@ def test_card_needs_exact_source_and_a_valid_reference(key, value):
 
 
 @pytest.mark.parametrize(
-    "kind, first, second", [("market", "quote", "peer"), ("valuation", "front", "risk")]
+    "kind, first, second",
+    [
+        ("market", "quote", "peer"),
+        ("valuation", "front", "risk"),
+        ("margin", "collateral", "ledger"),
+        ("margin", "report", "portfolio"),
+    ],
 )
 def test_independent_observations_must_have_distinct_publishers(kind, first, second):
     args, _ = _bound(kind)
@@ -197,3 +205,16 @@ def test_bad_assignment_does_not_read_a_document(change):
     with pytest.raises((PermissionError, ValueError)):
         MarketSession(**args)
     args["read"].assert_not_called()
+
+
+def test_margin_requires_simulation_and_same_netting_set_at_delivery():
+    args, cards = _bound("margin")
+    with pytest.raises(PermissionError):
+        MarketSession(**dict(args, scope=dict(args["scope"], synthetic=False)))
+    args["read"].assert_not_called()
+    session = MarketSession(**args)
+    session.fetch("report")
+    session.fetch("ledger")
+    cards["ledger"]["scope"]["trade_id"] = "other-set"
+    with pytest.raises(PermissionError, match="misbound"):
+        session.recheck()

@@ -1,4 +1,4 @@
-"""One read-only market or valuation investigation. The host supplies RiskData's reader."""
+"""One scoped read-only investigation. The host supplies RiskData's reader."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ _SCOPE = {"case_id", "desk", "trade_id", "as_of", "currency", "kind", "synthetic
 _TOPICS = {
     "market": {"report", "positions", "quote", "peer", "fx"},
     "valuation": {"report", "front", "risk", "terms"},
+    "margin": {"report", "agreement", "portfolio", "collateral", "ledger"},
 }
 
 
@@ -36,14 +37,19 @@ class MarketSession:
             or not all(re.fullmatch(r"[\w.-]{1,80}", scope[k]) for k in ("case_id", "trade_id"))
             or scope["currency"] != "USD"
             or scope["kind"] not in _TOPICS
+            or (scope["kind"] == "margin" and not scope["synthetic"])
         ):
             raise PermissionError("invalid_market_scope")
         _stamp(scope["as_of"])
-        first, second = ("quote", "peer") if scope["kind"] == "market" else ("front", "risk")
+        independent = {
+            "market": ("quote", "peer"),
+            "valuation": ("front", "risk"),
+            "margin": _TOPICS["margin"],
+        }[scope["kind"]]
         if (
             publishers.keys() != _TOPICS[scope["kind"]]
             or not all(map(_text, publishers.values()))
-            or publishers[first] == publishers[second]
+            or len({publishers[t] for t in independent}) != len(independent)
         ):
             raise PermissionError("invalid_market_publishers")
         self._scope = deepcopy(scope)

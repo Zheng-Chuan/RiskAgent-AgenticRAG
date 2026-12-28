@@ -115,6 +115,9 @@ report = RiskAgentSystem(hedge_source=source).chat(question)
 |---|---|---|---|
 | 行情异常 | `report` | 持仓 `positions`、报价 `quote`、同级报价 `peer`、汇率 `fx` | 两份报价须来自不同的受信发布者 |
 | 估值差异 | `report` | 前台 `front`、风控 `risk`、合约 `terms` | 前台和风控须来自不同的受信发布者 |
+| 保证金争议 | `report` | 协议 `agreement`、逐笔估值 `portfolio`、到账回执 `collateral`、对方账本 `ledger` | 五份材料分别绑定不同的发布者 |
+
+保证金调查仅接受合成 USD 工单。`trade_id` 在这里标识净额结算组，交付前逐份复读，连原先缺失的协议也要复查。到账回执和对手方入账分别取证，避免用同一个来源证明双方已经对账。宿主另行申请审批时重新开会话，旧答复不能充当审批依据。
 
 ```python
 from riskagent_agenticrag.tools.market import MarketSession

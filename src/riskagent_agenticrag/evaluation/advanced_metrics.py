@@ -56,26 +56,16 @@ def _normalize_id(value: Any) -> str:
     return str(value or "").strip()
 
 
+def _rows(value: Any) -> list[dict[str, Any]]:
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
 def _sample_qrels(sample: dict[str, Any]) -> list[dict[str, Any]]:
-    raw = sample.get("qrels")
-    if not isinstance(raw, list):
-        return []
-    out: list[dict[str, Any]] = []
-    for row in raw:
-        if isinstance(row, dict):
-            out.append(row)
-    return out
+    return _rows(sample.get("qrels"))
 
 
 def _retrieved_rows(sample: dict[str, Any]) -> list[dict[str, Any]]:
-    rows = sample.get("retrieved_docs")
-    if not isinstance(rows, list):
-        return []
-    out: list[dict[str, Any]] = []
-    for row in rows:
-        if isinstance(row, dict):
-            out.append(row)
-    return out
+    return _rows(sample.get("retrieved_docs"))
 
 
 def _row_haystacks(row: dict[str, Any]) -> list[str]:
@@ -158,9 +148,13 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
     }
     matched_qrels: dict[str, int] = {}
     matched_relevance: dict[int, int] = {}
+    top_five = []
     first_rank = 0
     for idx, row in enumerate(rows, start=1):
         row_qrel_ids = _matched_qrel_ids(row, qrels)
+        if idx <= 5:
+            # Channel attribution includes later duplicates even though rank gain does not.
+            top_five.append((row, row_qrel_ids))
         row_qrel_ids = [qid for qid in row_qrel_ids if qid not in matched_qrels]
         if not row_qrel_ids:
             continue
@@ -183,12 +177,13 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
         "retrieval_mrr": 1.0 / first_rank if first_rank else 0.0,
     }
     for channel in ("dense", "sparse"):
-        attributed = [row for row in rows[:5] if row.get(f"{channel}_rank") is not None]
+        attributed = [ids for row, ids in top_five if row.get(f"{channel}_rank") is not None]
         metrics[f"retrieval_{channel}_presence_at_5"] = float(bool(attributed))
         metrics[f"retrieval_{channel}_hit_rate"] = float(any(
-            primary_ids.intersection(_matched_qrel_ids(row, qrels)) for row in attributed
+            primary_ids.intersection(ids) for ids in attributed
         ))
 
+    ideal = sorted((int(q.get("relevance", 1)) for q in qrels), reverse=True)
     for k in ks:
         hits = sum(1 for qid, position in matched_qrels.items() if position <= k and qid in primary_ids)
         metrics[f"retrieval_recall_at_{k}"] = float(hits) / float(max(1, total_relevant))
@@ -198,7 +193,7 @@ def _compute_single_retrieval_metrics(sample: dict[str, Any], ks: list[int]) -> 
             if position > k:
                 continue
             dcg += (2.0 ** float(relevance) - 1.0) / math.log2(float(position) + 1.0)
-        ranked_relevance = sorted((int(q.get("relevance", 1)) for q in qrels), reverse=True)[:k]
+        ranked_relevance = ideal[:k]
         idcg = 0.0
         for i, relevance in enumerate(ranked_relevance, start=1):
             idcg += (2.0 ** float(relevance) - 1.0) / math.log2(float(i) + 1.0)
@@ -213,43 +208,30 @@ def per_sample_retrieval_metrics(samples: list[dict[str, Any]], *, ks: list[int]
 
 
 def compute_retrieval_metrics(samples: list[dict[str, Any]], *, ks: list[int]) -> RetrievalMetrics:
-    clean_ks = sorted({int(k) for k in ks if int(k) > 0})
-    if not clean_ks:
-        clean_ks = [1, 3, 5]
-
-    per_sample = per_sample_retrieval_metrics(samples, ks=clean_ks)
-    labeled = [row for row in per_sample if row]
+    rows = per_sample_retrieval_metrics(samples, ks=ks)
+    labeled = [row for row in rows if row]
     if not labeled:
         return RetrievalMetrics(metrics={}, slice_metrics={})
+    names = sorted({name for row in labeled for name in row})
 
-    metric_names = sorted({name for sample_metrics in per_sample for name in sample_metrics})
-    metrics: dict[str, float] = {}
-    for name in metric_names:
-        values = [float(sample_metrics.get(name, 0.0)) for sample_metrics in labeled]
-        metrics[name] = float(mean(values)) if values else 0.0
+    def aggregate(group):
+        return {name: float(mean(float(row.get(name, 0.0)) for row in group)) for name in names}
 
-    slice_metrics: dict[str, dict[str, float]] = {}
-    grouped_samples: dict[str, list[dict[str, Any]]] = {}
-    for sample in samples:
+    # Keep repeated tags and their original weighting. Unlabeled rows have no denominator.
+    groups: dict[str, list[dict[str, float]]] = {}
+    for sample, row in zip(samples, rows):
         tags = sample.get("tags")
-        if not isinstance(tags, list):
-            continue
-        for tag in tags:
-            key = str(tag).strip()
-            if not key:
-                continue
-            grouped_samples.setdefault(key, []).append(sample)
-    for tag, subset in grouped_samples.items():
-        subset_metrics = [_compute_single_retrieval_metrics(sample, clean_ks) for sample in subset]
-        subset_metrics = [row for row in subset_metrics if row]
-        if not subset_metrics:
-            continue
-        slice_metrics[tag] = {
-            name: float(mean([float(row.get(name, 0.0)) for row in subset_metrics])) if subset_metrics else 0.0
-            for name in metric_names
-        }
-
-    return RetrievalMetrics(metrics=metrics, slice_metrics=slice_metrics)
+        if isinstance(tags, list):
+            for tag in tags:
+                key = str(tag).strip()
+                if key:
+                    group = groups.setdefault(key, [])
+                    if row:
+                        group.append(row)
+    return RetrievalMetrics(
+        metrics=aggregate(labeled),
+        slice_metrics={tag: aggregate(group) for tag, group in groups.items() if group},
+    )
 
 
 def _failure_reason_key(raw: Any) -> str:

@@ -57,3 +57,23 @@ rewrite (TARG 复杂性路由)
 2. **证据完整性与数据篡改边界**：`Evidence Gate` 校验的是“回答是否忠于检索上下文”，无法识别检索文本本身被注入的逼真假表格（`table_numeric_tampering`）；`numeric_risk_lookup` 工具目前对接本地模拟台账（`mock_risk_tool.py`），非真实行情/仓位数据库。
 3. **重排收益与召回边界**：58 题全量中 `retrieval_rerank_uplift = -0.069`，远程重排在部分法规原文段落上并不总比 RRF 更优；`retrieval_recall_at_5` 在 Dev 为 `0.707`、Held-out 域内为 `0.650`。
 4. **评测与工程边界**：离线回归使用 `EMBEDDINGS_PROVIDER=hash`，只验证代码契约与门禁逻辑，不代表真实语义检索精度。
+
+<a id="maintenance-20270101"></a>
+
+## 引用标识、数值事实和工单权限
+
+### 路由在前，核验在后
+
+“对冲后为什么还会有波动率风险”可以检索知识。要求核实某笔成交或工单时，必须由业务系统提供可信来源。混合请求不能靠解释概念绕开实际工单的读取限制。歧义需要澄清。[对冲分流](../src/riskagent_agenticrag/tools/hedge.py) · [路由反例](../tests/unit/test_hedge_routing.py)
+
+1. 生成阶段尽量保留原文限定条件，避免复制文档头。应用负责附加引用。
+2. [引用解析](../src/riskagent_agenticrag/rag/inline_refs.py)仅在本次证据集中解析中文或英文标记。完整引用需来源和片段匹配，简写必须唯一。带段落号的片段简写还要核对原文。未知或歧义的显式标识不能靠相似文本补绑。
+3. [事实构造](../src/riskagent_agenticrag/rag/agentic_primitives.py)保留长句尾部。移除已确认的元数据后，正文里的比例、金额和限定条件继续经过[原有校验](../src/riskagent_agenticrag/validators/gates.py)。分词仅在请求内复用，跨请求不共享证据内容。
+
+例如，文档片段标识中的数字不应被当作保证金比例。引用正确但比例被改写时仍应拒答。见[数字、伪造来源及歧义测试](../tests/unit/test_bound_references.py)。
+
+### 如何解读这次实测
+
+同一组 6 份历史原答和证据，原先通过 1 份，修复后通过 4 份。4 次数字误判消除后，仍有 2 份因文本支撑不足被拦截。另一次百炼三题配对中，返回有引用回答的题数由 1 增至 3。Vega 的定义有依据，但对 Delta 对冲后仍有风险的因果解释还不完整。不能用这三题代替语义准确率。
+
+评测端的[诊断汇总](../src/riskagent_agenticrag/evaluation/_diagnostics.py)复用单题计算结果。排查时分别保留检索、事实支撑和交付状态，避免把“有引文”当作“答全了”。

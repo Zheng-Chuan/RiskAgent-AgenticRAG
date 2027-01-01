@@ -19,10 +19,11 @@ from riskagent_agenticrag.orchestration.langgraph_runner import (
 from riskagent_agenticrag.rag.pipeline import extract_citations
 from riskagent_agenticrag.rag.retriever_factory import build_retriever
 from riskagent_agenticrag.tools.exposure import ExposureSource, query_exposure, unavailable
-from riskagent_agenticrag.tools.hedge import HedgeSource, is_hedge_check, query_hedge
+from riskagent_agenticrag.tools.hedge import HedgeSource, hedge_route, query_hedge
 
 # The generation contract explicitly reserves this line for an unverifiable core answer.
 _MISSING_CORE = re.compile(r"\A\s*(?:(?:1[.)]\s*)?TL;?DR\s*:?\s+)?(?:[-*]\s*)?Missing evidence:", re.I)
+_HEDGE_CLARIFICATION = "你想了解一般对冲原理，还是核查某笔交易？核查需要由业务系统绑定有权读取的工单。"
 _SAFE_CATEGORIES = {
     "refusal_incomplete", "retrieval_empty", "no_evidence", "refusal_unclear",
     "evidence_incomplete", "evidence_missing", "evidence_not_found",
@@ -43,6 +44,9 @@ def public_result(out: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(category, str) or category not in _SAFE_CATEGORIES:
         category = "verification_failed"
     failed = out.get("status") == "failed" or bool(reason) and out.get("status") == "ok"
+    if failed and category == "refusal_unclear" and reason.get("code") == "hedge_scope":
+        # Only a fixed prompt may cross the public boundary, never a draft or ticket details.
+        return _clarify_hedge()
     result = {
         "status": "failed" if failed else "error",
         "answer": ("The available evidence could not verify this answer." if failed
@@ -53,6 +57,14 @@ def public_result(out: dict[str, Any]) -> dict[str, Any]:
     if out.get("runner") in ("langgraph", "agentic"):
         result["runner"] = out["runner"]
     return result
+
+
+def _clarify_hedge() -> dict[str, Any]:
+    return {
+        **unavailable(),
+        "answer": _HEDGE_CLARIFICATION,
+        "failure_reason": {"category": "refusal_unclear", "code": "hedge_scope"},
+    }
 
 
 def _knowledge_question(question: str, history: list[tuple[str, str]] | None) -> str:
@@ -115,7 +127,10 @@ class RiskAgentSystem:
         if "Current question:\n" in question:
             # A client cannot manufacture the legacy transcript separator.
             return unavailable()
-        if is_hedge_check(question):
+        route = hedge_route(question)
+        if route == "clarify":
+            return _clarify_hedge()
+        if route == "case":
             return query_hedge(question, source=getattr(self, "_hedge_source", None))
         desk_named = re.search(r"\bdesk\b|交易台", question, re.I)
         dated = re.search(r"\d{4}-\d{2}-\d{2}", question)
@@ -123,7 +138,7 @@ class RiskAgentSystem:
         lookup = re.search(r"\b(?:check|monitor|calculate|verify)\b|查|核实|超限了吗", question, re.I)
         definition = re.match(r"\s*(?:define\b|什么是|解释)", question, re.I)
         reader = getattr(self, "_exposure_source", None)
-        bound = reader is not None and not definition
+        bound = reader is not None and not definition and route != "knowledge"
         if metric and ((desk_named and dated) or ((desk_named or dated) and (bound or lookup))):
             scope = exposure_scope(question)
             if scope is None or reader is None:

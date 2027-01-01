@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 # ---- prompt 模板片段 ----
 
 _ANSWER_TEMPLATE_INSTRUCTIONS = (
+    "The application adds citations. Do not copy source headers, filenames, chunk identifiers or context labels. "
+    "Use a short verbatim passage in its source language for each fact, including when the question is translated. "
+    "Retain qualifiers and do not invent a link between separate passages.\n"
     "Use the following markdown structure:\n"
     "1) TLDR (one direct factual bullet per requested part, normally one or two bullets).\n"
     "Each bullet must be supported by one contiguous source passage. Reuse the original subject, "

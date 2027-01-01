@@ -21,6 +21,7 @@ from riskagent_agenticrag.llm.generate import (
     evidence_windows,
     generate_answer,
 )
+from riskagent_agenticrag.rag.inline_refs import REFERENCE, resolve
 from riskagent_agenticrag.rag.utils import tokenize as _raw_tokenize
 
 _STOP_WORDS = frozenset({
@@ -320,6 +321,7 @@ def attach_citations_to_each_paragraph(answer: str, citations: list[dict[str, st
         if (
             (index + 1 < len(paragraphs) and paragraphs[index + 1].lower().startswith("citations:"))
             or "chunk_id=" in p
+            or REFERENCE.search(p)
             or p.lower().startswith("citations:")
             or _STRUCTURAL_HEADER_RE.fullmatch(p)
         ):
@@ -464,14 +466,14 @@ def _split_claim_statements(block: str) -> list[str]:
         line = re.sub(r"^[-*]\s+", "", line).strip()
         if not line:
             continue
-        statements.append(line[:300])
+        statements.append(line)
     if statements:
         return statements
     if skipped_structural:
         return []
     cleaned = str(block or "").strip()
     if cleaned:
-        return [cleaned[:300]]
+        return [cleaned]
     return []
 
 
@@ -518,7 +520,11 @@ def build_claims_from_answer(
 
         for statement in _split_claim_statements(p):
             local_eids = list(matched_eids)
-            if not local_eids:
+            # An unresolved explicit citation must never inherit a neighbour's evidence.
+            statement, refs = resolve(statement, evidence_set)
+            if refs is not None:
+                local_eids = refs
+            elif not local_eids:
                 stoks = set(re.findall(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+", statement.lower()))
                 scored_eids: list[tuple[int, str]] = []
                 for eid in evidence_ids:

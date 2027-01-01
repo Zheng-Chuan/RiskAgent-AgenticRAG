@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import os
 import pathlib
-import shutil
-import socket
 import tempfile
 import uuid
 from unittest.mock import patch
@@ -16,96 +14,10 @@ from unittest.mock import patch
 import pytest
 
 from tests.conftest import HF_AVAILABLE
+from tests.scenario.support import _restore_env, copy_subset, setup_env, skip_no_infra
 
 pytestmark = pytest.mark.skipif(not HF_AVAILABLE, reason="Embedding models not available")
 
-
-# ---------------------------------------------------------------------------
-# Infrastructure checks
-# ---------------------------------------------------------------------------
-
-def _docker_ready() -> bool:
-    """Check if Milvus is reachable on localhost:19530."""
-    try:
-        with socket.socket() as s:
-            s.settimeout(2)
-            return s.connect_ex(("127.0.0.1", 19530)) == 0
-    except Exception:
-        return False
-
-
-def _llm_ready() -> bool:
-    """Check if Volcano Engine LLM endpoint is reachable."""
-    try:
-        with socket.socket() as s:
-            s.settimeout(3)
-            return s.connect_ex(("ark.cn-beijing.volces.com", 443)) == 0
-    except Exception:
-        return False
-
-
-skip_no_infra = pytest.mark.skipif(
-    not (_docker_ready() and _llm_ready()),
-    reason="Docker middleware or LLM not available",
-)
-
-skip_no_docker = pytest.mark.skipif(
-    not _docker_ready(),
-    reason="Docker middleware not available",
-)
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-CORPUS_ROOT = PROJECT_ROOT / "corpus"
-
-
-def _setup_env(persist_dir: pathlib.Path, corpus_dir: pathlib.Path, collection_name: str) -> dict[str, str | None]:
-    """Set environment variables for isolated test run, return backup."""
-    keys = [
-        "EMBEDDINGS_PROVIDER", "RISKAGENT_SELF_RAG", "RISKAGENT_CORPUS_DIR",
-        "RISKAGENT_PERSIST_DIR", "RISKAGENT_ARTIFACTS_DIR",
-        "MILVUS_HOST", "MILVUS_PORT", "MILVUS_COLLECTION",
-        "RISKAGENT_ENABLE_LLM_APPEAL", "LLM_GOVERNANCE_RATE_LIMIT_TOKENS_PER_MIN",
-        "LLM_GOVERNANCE_TIMEOUT_TOTAL", "API_KEY_ENABLED", "API_KEY_SECRET",
-    ]
-    backup = {k: os.environ.get(k) for k in keys}
-    os.environ["EMBEDDINGS_PROVIDER"] = "hf"
-    os.environ["RISKAGENT_SELF_RAG"] = "false"
-    os.environ["RISKAGENT_CORPUS_DIR"] = str(corpus_dir)
-    os.environ["RISKAGENT_PERSIST_DIR"] = str(persist_dir)
-    os.environ["RISKAGENT_ARTIFACTS_DIR"] = str(persist_dir / "artifacts")
-    os.environ["MILVUS_HOST"] = "127.0.0.1"
-    os.environ["MILVUS_PORT"] = "19530"
-    os.environ["MILVUS_COLLECTION"] = collection_name
-    os.environ["RISKAGENT_ENABLE_LLM_APPEAL"] = "false"
-    return backup
-
-
-def _restore_env(backup: dict[str, str | None]) -> None:
-    """Restore environment from backup."""
-    for k, v in backup.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
-
-
-def _copy_corpus_subset(target_dir: pathlib.Path) -> None:
-    """Copy a small corpus subset (FRTB wikipedia) for testing."""
-    src = CORPUS_ROOT / "regulatory_seed" / "md" / "en" / "wikipedia_frtb.md"
-    if src.exists():
-        dst = target_dir / "regulatory_seed" / "md" / "en" / "wikipedia_frtb.md"
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst)
-
-
-# ---------------------------------------------------------------------------
-# Test class: error scenarios
-# ---------------------------------------------------------------------------
 
 @skip_no_infra
 @pytest.mark.scenario
@@ -125,9 +37,9 @@ class TestScenarioErrors:
 
         corpus_dir.mkdir(parents=True, exist_ok=True)
         persist_dir.mkdir(parents=True, exist_ok=True)
-        _copy_corpus_subset(corpus_dir)
+        copy_subset(corpus_dir)
 
-        backup = _setup_env(persist_dir, corpus_dir, collection_name)
+        backup = setup_env(persist_dir, corpus_dir, collection_name, faults=True)
         # Set extremely short timeout
         os.environ["LLM_GOVERNANCE_TIMEOUT_TOTAL"] = "1"
 
@@ -174,9 +86,9 @@ class TestScenarioErrors:
 
         corpus_dir.mkdir(parents=True, exist_ok=True)
         persist_dir.mkdir(parents=True, exist_ok=True)
-        _copy_corpus_subset(corpus_dir)
+        copy_subset(corpus_dir)
 
-        backup = _setup_env(persist_dir, corpus_dir, collection_name)
+        backup = setup_env(persist_dir, corpus_dir, collection_name, faults=True)
         # Set extremely low rate limit (1 token per minute)
         os.environ["LLM_GOVERNANCE_RATE_LIMIT_TOKENS_PER_MIN"] = "1"
 
@@ -231,7 +143,7 @@ class TestScenarioErrors:
         corpus_dir.mkdir(parents=True, exist_ok=True)
         persist_dir.mkdir(parents=True, exist_ok=True)
 
-        backup = _setup_env(persist_dir, corpus_dir, collection_name)
+        backup = setup_env(persist_dir, corpus_dir, collection_name, faults=True)
 
         try:
             from riskagent_agenticrag.indexing.indexer import incremental_index
@@ -271,9 +183,9 @@ class TestScenarioErrors:
 
         corpus_dir.mkdir(parents=True, exist_ok=True)
         persist_dir.mkdir(parents=True, exist_ok=True)
-        _copy_corpus_subset(corpus_dir)
+        copy_subset(corpus_dir)
 
-        backup = _setup_env(persist_dir, corpus_dir, collection_name)
+        backup = setup_env(persist_dir, corpus_dir, collection_name, faults=True)
 
         try:
             from riskagent_agenticrag.indexing.indexer import incremental_index
@@ -318,7 +230,7 @@ class TestScenarioErrors:
         corpus_dir.mkdir(parents=True, exist_ok=True)
         persist_dir.mkdir(parents=True, exist_ok=True)
 
-        backup = _setup_env(persist_dir, corpus_dir, collection_name)
+        backup = setup_env(persist_dir, corpus_dir, collection_name, faults=True)
         # Enable auth with a known secret
         os.environ["API_KEY_ENABLED"] = "true"
         os.environ["API_KEY_SECRET"] = "test-secret-key-12345"

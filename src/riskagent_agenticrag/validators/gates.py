@@ -4,6 +4,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from riskagent_agenticrag.rag.inline_refs import resolve
 from riskagent_agenticrag.tenor_matrix import cells_supported
 
 
@@ -93,9 +94,7 @@ def _collect_numbers(obj: Any) -> list[float]:
 
 
 def _token_overlap(a: str, b: str) -> int:
-    at = set(re.findall(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+", str(a or "").lower()))
-    bt = set(re.findall(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+", str(b or "").lower()))
-    return len(at & bt)
+    return len(_token_set(a) & _token_set(b))
 
 
 def _token_set(text: str) -> set[str]:
@@ -106,10 +105,7 @@ def _coverage_ratio(statement: str, evidence_text: str) -> float:
     st = _token_set(statement)
     if not st:
         return 0.0
-    et = _token_set(evidence_text)
-    if not et:
-        return 0.0
-    return float(len(st & et)) / float(len(st))
+    return len(st & _token_set(evidence_text)) / len(st)
 
 
 def _evidence_anchor_complete(evidence: dict[str, Any]) -> bool:
@@ -200,6 +196,8 @@ def evidence_gate(
                 "details": {"evidence_id": evidence.get("evidence_id")},
             }
 
+    # Never retain document text across requests or authorization boundaries.
+    tokens_by_id: dict[str, set[str]] = {}
     for claim in claims:
         claim_evidence_ids = claim.get("evidence_ids", [])
 
@@ -227,7 +225,7 @@ def evidence_gate(
             }
         if statement and claim_evidence_ids:
             best = 0
-            best_ratio = 0.0
+            terms = _token_set(statement)
             linked_texts: list[str] = []
             for eid in claim_evidence_ids:
                 ev = evidence_by_id.get(str(eid))
@@ -239,8 +237,12 @@ def evidence_gate(
                     }
                 text = evidence_text_by_id.get(str(eid), "")
                 linked_texts.append(text)
-                best = max(best, _token_overlap(statement, text))
-                best_ratio = max(best_ratio, _coverage_ratio(statement, text))
+                key = str(eid)
+                if key not in tokens_by_id:
+                    tokens_by_id[key] = _token_set(text)
+                best = max(best, len(terms & tokens_by_id[key]))
+            # Every linked text has the same denominator for this claim.
+            best_ratio = best / len(terms) if terms else 0.0
             numeric_supported = _numbers_supported(statement, "\n".join(linked_texts))
             if best < 3 or best_ratio < 0.25:
                 return {
@@ -378,6 +380,9 @@ def numeric_consistency_gate(
     返回:
         如果校验失败, 返回 FailureReason dict; 否则返回 None
     """
+    # Tool-backed checks also inspect the whole report, including non-claim text.
+    if evidence_set:
+        report, _ = resolve(report, evidence_set)
     field = _wrong_exposure_field(
         "\n".join([report, *(str(c.get("statement", "")) for c in claims)]), tool_traces
     )

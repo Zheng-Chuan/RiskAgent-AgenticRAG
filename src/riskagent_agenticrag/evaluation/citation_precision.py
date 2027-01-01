@@ -6,14 +6,12 @@ import re
 import sys
 import threading
 import time
-import urllib.request
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-
 from typing import Any
 
+from riskagent_agenticrag.evaluation._diagnostics import emit
 from riskagent_agenticrag.evaluation.fact_spans import fact_spans
-
 from riskagent_agenticrag.evaluation.judge_llm import get_judge_llm
 
 
@@ -139,7 +137,10 @@ def _tokens(text: str) -> list[str]:
     return out
 
 
-def _heuristic_supported(*, sentence: str, contexts: list[str], threshold: float) -> bool:
+def _heuristic_supported(
+    *, sentence: str, contexts: list[str], threshold: float,
+    context_tokens: dict[str, set[str]] | None = None,
+) -> bool:
     s = sentence.strip()
     if not s:
         return True
@@ -154,7 +155,12 @@ def _heuristic_supported(*, sentence: str, contexts: list[str], threshold: float
             continue
         if len(s) >= 12 and s in c:
             return True
-        ctoks = set(_tokens(c))
+        if context_tokens is None:
+            ctoks = set(_tokens(c))
+        else:
+            if c not in context_tokens:
+                context_tokens[c] = set(_tokens(c))
+            ctoks = context_tokens[c]
         overlap = len(stoks_set & ctoks)
         recall = overlap / max(1, len(stoks_set))
         if overlap >= 2 and recall >= threshold:
@@ -165,8 +171,9 @@ def _heuristic_supported(*, sentence: str, contexts: list[str], threshold: float
 def _compute_heuristic_precision(answer: str, contexts: list[str]) -> tuple[int, int, float, list[str], list[str]]:
     threshold = float(os.getenv("EVAL_CITATION_HEURISTIC_THRESHOLD", "0.5"))
     sentences = _split_sentences(answer)
+    context_tokens = {}
     sentence_support = [
-        (sentence, _heuristic_supported(sentence=sentence, contexts=contexts, threshold=threshold))
+        (sentence, _heuristic_supported(sentence=sentence, contexts=contexts, threshold=threshold, context_tokens=context_tokens))
         for sentence in sentences
     ]
     total_sentences = len(sentence_support)
@@ -178,40 +185,7 @@ def _compute_heuristic_precision(answer: str, contexts: list[str]) -> tuple[int,
 
 
 def _debug_emit(hypothesis_id: str, msg: str, *, data: dict[str, Any] | None = None) -> None:
-    # #region debug-point B:citation-judge
-    env_path = ".dbg/report-hang.env"
-    debug_url = "http://127.0.0.1:7777/event"
-    session_id = "report-hang"
-    try:
-        with open(env_path, encoding="utf-8") as handle:
-            for line in handle.read().splitlines():
-                if line.startswith("DEBUG_SERVER_URL="):
-                    debug_url = line.split("=", 1)[1].strip() or debug_url
-                elif line.startswith("DEBUG_SESSION_ID="):
-                    session_id = line.split("=", 1)[1].strip() or session_id
-    except Exception:
-        return
-    payload = {
-        "sessionId": session_id,
-        "runId": str(os.getenv("RISKAGENT_DEBUG_RUN_ID", "pre-fix") or "pre-fix"),
-        "hypothesisId": hypothesis_id,
-        "location": "evaluation.citation_precision",
-        "msg": f"[DEBUG] {msg}",
-        "data": data or {},
-        "ts": int(time.time() * 1000),
-    }
-    try:
-        urllib.request.urlopen(
-            urllib.request.Request(
-                debug_url,
-                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-            ),
-            timeout=0.8,
-        ).read()
-    except Exception:
-        pass
-    # #endregion
+    emit("evaluation.citation_precision", hypothesis_id, msg, data=data)
 
 
 _JUDGE_THREAD_LOCAL = threading.local()
@@ -297,6 +271,26 @@ def _judge_one_sample(*, index: int, sample: dict[str, Any], used_mode: str) -> 
     if not answer.strip() or not contexts:
         return _SampleJudgeOutcome(index=index, detail=None, judged=False, skipped=True, errored=False)
 
+    def success(scores, mode, **metadata):
+        total, count, precision, supported, unsupported = scores
+        _validate_result(total_sentences=total, supported_sentences=count, precision=precision)
+        detail = {
+            "id": sid, "citation_precision": precision,
+            "total_sentences": total, "supported_sentences_count": count,
+            "supported_sentences": supported[:5], "unsupported_sentences": unsupported,
+            "mode": mode, **metadata,
+        }
+        if used_mode == "llm":
+            event = "judge_sample_done" if mode == "llm" else "judge_sample_heuristic_fallback_done"
+            _debug_emit("B", event, data={
+                "index": index, "id": sid, "precision": precision, "unsupported": len(unsupported),
+            })
+        return _SampleJudgeOutcome(
+            index=index, detail=detail, judged=True, skipped=False, errored=False,
+            precision=precision, total_sentences=total, supported_sentences=count,
+            hallucinated=bool(unsupported),
+        )
+
     positional = os.getenv("EVAL_CITATION_PROTOCOL", "positions") == "positions"
     try:
         spans = fact_spans(answer) if positional else []
@@ -321,10 +315,12 @@ def _judge_one_sample(*, index: int, sample: dict[str, Any], used_mode: str) -> 
                     raise ValueError("Invalid fact positions")
             else:
                 threshold = float(os.getenv("EVAL_CITATION_HEURISTIC_THRESHOLD", "0.5"))
+                context_tokens = {}
                 ids = [row["id"] for row in spans if _heuristic_supported(
-                    sentence=row["text"], contexts=contexts, threshold=threshold)]
+                    sentence=row["text"], contexts=contexts, threshold=threshold, context_tokens=context_tokens)]
+            supported_ids = set(ids)
             for row in spans:
-                row["supported"] = row["id"] in ids
+                row["supported"] = row["id"] in supported_ids
             supported = [row["text"] for row in spans if row["supported"]]
             unsupported = [row["text"] for row in spans if not row["supported"]]
             total_sentences = len(spans)
@@ -356,38 +352,9 @@ def _judge_one_sample(*, index: int, sample: dict[str, Any], used_mode: str) -> 
                 contexts=contexts,
             )
             mode_name = used_mode
-        _validate_result(
-            total_sentences=total_sentences,
-            supported_sentences=supported_sentences,
-            precision=precision,
-        )
-        detail = {
-            "id": sid,
-            "citation_precision": precision,
-            "total_sentences": total_sentences,
-            "supported_sentences_count": supported_sentences,
-            "supported_sentences": supported[:5],
-            "unsupported_sentences": unsupported,
-            "mode": mode_name,
-            "protocol": "positions" if positional else "legacy",
-            "facts": spans,
-        }
-        if used_mode == "llm":
-            _debug_emit(
-                "B",
-                "judge_sample_done",
-                data={"index": index, "id": sid, "precision": precision, "unsupported": len(unsupported)},
-            )
-        return _SampleJudgeOutcome(
-            index=index,
-            detail=detail,
-            judged=True,
-            skipped=False,
-            errored=False,
-            precision=precision,
-            total_sentences=total_sentences,
-            supported_sentences=supported_sentences,
-            hallucinated=bool(unsupported),
+        return success(
+            (total_sentences, supported_sentences, precision, supported, unsupported),
+            mode_name, protocol="positions" if positional else "legacy", facts=spans,
         )
     except Exception as e:
         _debug_emit(
@@ -397,41 +364,8 @@ def _judge_one_sample(*, index: int, sample: dict[str, Any], used_mode: str) -> 
         )
         if used_mode == "llm" and not positional:
             try:
-                total_sentences, supported_sentences, precision, supported, unsupported = _compute_heuristic_precision(
-                    answer=answer,
-                    contexts=contexts,
-                )
-                _validate_result(
-                    total_sentences=total_sentences,
-                    supported_sentences=supported_sentences,
-                    precision=precision,
-                )
-                detail = {
-                    "id": sid,
-                    "citation_precision": precision,
-                    "total_sentences": total_sentences,
-                    "supported_sentences_count": supported_sentences,
-                    "supported_sentences": supported,
-                    "unsupported_sentences": unsupported,
-                    "mode": "heuristic_fallback",
-                    "fallback_error": _to_text(e),
-                }
-                _debug_emit(
-                    "B",
-                    "judge_sample_heuristic_fallback_done",
-                    data={"index": index, "id": sid, "precision": precision, "unsupported": len(unsupported)},
-                )
-                return _SampleJudgeOutcome(
-                    index=index,
-                    detail=detail,
-                    judged=True,
-                    skipped=False,
-                    errored=False,
-                    precision=precision,
-                    total_sentences=total_sentences,
-                    supported_sentences=supported_sentences,
-                    hallucinated=bool(unsupported),
-                )
+                scores = _compute_heuristic_precision(answer=answer, contexts=contexts)
+                return success(scores, "heuristic_fallback", fallback_error=_to_text(e))
             except Exception as fallback_error:
                 _debug_emit(
                     "B",

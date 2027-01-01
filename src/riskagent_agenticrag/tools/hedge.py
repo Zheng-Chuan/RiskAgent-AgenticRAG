@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from copy import deepcopy
 from time import time
-from typing import Any
+from typing import Any, Literal
 
 from ._review_fact import reviewed_breach
 from ._review_scope import text_permits
@@ -15,12 +16,35 @@ from .exposure import _reference, unavailable
 
 HedgeSource = Callable[[], dict[str, Any]]
 
-_HEDGE = re.compile(r"对冲(?!基金)|套保|套期保值|\bhedg(?:e[ds]?|ing)\b(?!\s+funds?\b)", re.I)
-_CHECK = re.compile(
-    r"交易员|成交|入账|漏录|收盘|超限|预警|警报|告警|销警|工单|已[做经]|做了|仍|还在|核[查对]"
-    r"|拆单|撤销|重复投递|委托(?:编号|号)"
-    r"|\b(?:trader?|fills?|bust|booking|breach|limit|alert|still|ticket|case|desk)\b",
-    re.I,
+_HEDGE = re.compile(r"对冲(?!基金)|套保|套期保值|\bhedg(?:e[ds]?|ing)\b(?!\s+funds?\b)", re.I | re.ASCII)
+# Job titles and temporal adverbs do not identify a case. Keep scope, requests
+# for operational state, and educational framing independent.
+_REFERENCE = re.compile(
+    r"工单|案号|[这那该本]笔|我[司们的]|我做了|[账帐]簿|(?:成交|委托|订单)(?:编号|号)|[昨今][天日]"
+    r"|(?:交易台|交易桌|\bbook\b|\bdesk\b)\s*[:：]?\s*(?-i:[A-Z]{2,10})(?![A-Za-z])"
+    r"|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}|[a-z]+[-_]?[0-9]+"
+    r"|\b(?:case|tickets?|my|our|yesterday|today|this (?:desk|trade|hedge|order|book))\b",
+    re.I | re.ASCII,
+)
+_OPERATION = re.compile(
+    r"核[查对实]|查[询看一下]|帮我看|列出|调取|销警|关[闭掉]|撤销|调高|改为|下单|报警|系统.{0,8}(?:显示|报)"
+    r"|\b(?:check|verify|investigate|look up|show(?! (?:me )?how\b)|status|latest|close|cancel|reconcile)\b",
+    re.I | re.ASCII,
+)
+_EVENT = re.compile(
+    r"成交|撤销|入账|漏录|收盘|超限|预警|警报|告警|拆单|重复投递|委托|订单"
+    r"|\b(?:fills?|bust|booked|booking|breach|alerts?|orders?|(?:above|over) (?:the )?limit)\b",
+    re.I | re.ASCII,
+)
+_GENERAL = re.compile(
+    r"什么是|定义|一般(?:情况|来说)|假设|理论上|举例|教学|通常|原理|机制|区别|差异|可能|如何"
+    r"|\b(?:define|what (?:is|are|if)|how (?:can|could|to|does|do)|in general|hypothetically|for example)\b",
+    re.I | re.ASCII,
+)
+_EXPLANATION = re.compile(
+    r"解释|为什么|为何|怎么|哪些|影响|能否|会不会|是否|吗"
+    r"|\b(?:explain|why|how|what|can|could|would|does|do)\b",
+    re.I | re.ASCII,
 )
 _SPLIT = {
     "no_events": "尚无成交或撤销记录，请核对交易回报。",
@@ -49,11 +73,43 @@ _CURRENT = {
 }
 
 
+def hedge_route(question: str) -> Literal["knowledge", "case", "clarify"] | None:
+    """Choose a destination, never a case or permission. The reader checks original text."""
+    text = unicodedata.normalize("NFKC", question)
+    if any(unicodedata.category(c) == "Cf" for c in text):
+        visible = "".join(c for c in text if unicodedata.category(c) != "Cf")
+        if _HEDGE.search(visible):
+            return "clarify"
+    if not _HEDGE.search(text):
+        return None
+
+    specific = _REFERENCE.search(text)
+    # A procedural question can name the operation without requesting it.
+    # Keep other clauses intact so an added lookup cannot ride along.
+    operational_text = re.sub(
+        r"^\s*(?:(?:请问)?如何(?:核[查实对]|查询)|how to (?:verify|check|look up)\b)", "", text, flags=re.I,
+    )
+    operation = _OPERATION.search(operational_text)
+    if _GENERAL.search(text):
+        return "clarify" if specific or operation else "knowledge"
+    if specific or operation:
+        if re.search(r"解释|\bexplain\b", text, re.I):
+            return "clarify"
+        if (specific and operation) or _EVENT.search(text) or re.search(r"工单|案号|\b(?:ticket|case)\b", text, re.I):
+            return "case"
+        return "clarify"
+    if _EVENT.search(text):
+        return "case"
+    if _EXPLANATION.search(text):
+        return "knowledge"
+    # A fragment is not enough to open a case or send it to a model.
+    if re.search(r"交易员|交易台|已|做了|仍|还在|\b(?:still|desk|trader|hedged it)\b", text, re.I):
+        return "clarify"
+    return "knowledge"
+
+
 def is_hedge_check(question: str) -> bool:
-    if re.match(r"\s*(?:什么是|请解释什么是|定义|define\b|what (?:is|are)\b)", question, re.I):
-        if not re.search(r"交易台|工单|成交编号|\d|\b(?:case|ticket|desk)\b", question, re.I):
-            return False
-    return bool(_HEDGE.search(question) and _CHECK.search(question))
+    return hedge_route(question) == "case"
 
 
 def question_matches(question: str, *, fact: dict) -> bool:
